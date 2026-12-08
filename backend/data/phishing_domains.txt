@@ -1,0 +1,12 @@
+# Siper phishing domain list (one domain per line).
+# These entries are made-up examples for development and testing.
+# Run  python scripts/update_phishing_list.py  to add the real list
+# published by USOM (Turkish national CERT): https://www.usom.gov.tr/url-list.txt
+edevlet-iade-basvuru.com
+turkiye-gov-odeme.xyz
+ptt-kargo-teslimat.info
+yurtici-kargo-adres.top
+hgs-ceza-sorgu.online
+turkcell-hediye-paket.click
+garanti-guvenlik-dogrulama.com
+emniyet-dosya-sorgu.site

@@ -1,0 +1,8 @@
+phone_number,country_code,complaint_count,is_spoofed,is_verified_institution,institution_name
++905550000001,+90,4,0,0,
++905550000002,+90,1,0,0,
++905550000003,+90,0,1,0,
++447700900123,+44,2,0,0,
++12025550142,+1,0,1,0,
++905550000100,+90,0,0,1,Örnek Banka Müşteri Hizmetleri
++905550000101,+90,0,0,1,Örnek Kargo Şirketi

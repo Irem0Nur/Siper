@@ -1,0 +1,191 @@
+package com.siper.app.data
+
+import android.content.Context
+import com.siper.app.notify.Notifier
+import com.siper.app.sms.SmsInbox
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Single entry point the UI, the SMS receiver and the call screening service use. */
+class SiperRepository(val store: LocalStore) {
+    private val api = ApiClient(store)
+
+    private val _messages = MutableStateFlow(store.messages())
+    /** Scanned SMS, newest first. Updates while the app is open when a new SMS arrives. */
+    val messages: StateFlow<List<StoredMessage>> = _messages.asStateFlow()
+
+    private val _calls = MutableStateFlow(store.calls())
+    /** Incoming calls checked by the call screening service, newest first. */
+    val calls: StateFlow<List<StoredCall>> = _calls.asStateFlow()
+
+    val isLoggedIn get() = store.token != null
+
+    // ---------- US-01 ----------
+    /** Returns the development code if the server is in development mode, otherwise null. */
+    suspend fun requestCode(phone: String): String? {
+        val response = api.requestCode(phone)
+        return response.optString("devCode").ifBlank { null }
+    }
+
+    suspend fun verify(phone: String, code: String, name: String?): Subscriber {
+        val (token, subscriber) = api.verify(phone, code, name)
+        store.token = token
+        remember(subscriber)
+        return subscriber
+    }
+
+    suspend fun refreshSubscriber(): Subscriber = api.me().also(::remember)
+
+    private fun remember(s: Subscriber) {
+        store.subscriberName = s.name
+        store.phoneNumber = s.phoneNumber
+        store.setupComplete = s.setupComplete
+    }
+
+    fun logout() {
+        store.clearSession()
+        _messages.value = emptyList()
+        _calls.value = emptyList()
+    }
+
+    // ---------- US-02 ----------
+    suspend fun contacts(): List<TrustedContact> = api.contacts()
+
+    suspend fun addContact(name: String, phone: String, relationship: String): TrustedContact =
+        api.addContact(name, phone, relationship)
+
+    suspend fun deleteContact(id: Long) = api.deleteContact(id)
+
+    suspend fun completeSetup(): Subscriber = api.completeSetup().also(::remember)
+
+    // ---------- US-05 + US-06 ----------
+    /** Sends an SMS to the server for analysis and keeps the result on the phone. */
+    suspend fun analyzeSms(
+        sender: String,
+        content: String,
+        receivedAt: Long = System.currentTimeMillis(),
+    ): StoredMessage {
+        val id = nextId()
+        val message = try {
+            val o = api.analyzeSms(sender, content)
+            StoredMessage(
+                id = id,
+                sender = sender,
+                content = content,
+                receivedAt = receivedAt,
+                riskLevel = o.getString("riskLevel"),
+                riskScore = o.optInt("riskScore"),
+                reasons = o.optJSONArray("reasons").strings(),
+                links = o.optJSONArray("links").objects().map(LinkResult::fromJson),
+                category = o.optString("category", "NORMAL"),
+            )
+        } catch (e: ApiException) {
+            StoredMessage(id, sender, content, receivedAt, "UNKNOWN", 0, listOf("Kontrol edilemedi: ${e.message}"), emptyList())
+        }
+        _messages.value = store.addMessage(message)
+        return message
+    }
+
+    /**
+     * The same SMS can reach Siper twice: from the SMS receiver the moment it
+     * arrives and from an inbox scan. The receiver and the inbox can disagree a
+     * little on the time and on how the number is written, so a message counts
+     * as already scanned when the sender and text match and the times are close.
+     */
+    private val smsLock = Mutex()
+
+    private fun alreadyScanned(sender: String, content: String, receivedAt: Long): Boolean {
+        val key = senderKey(sender)
+        return _messages.value.any {
+            it.content == content && senderKey(it.sender) == key &&
+                kotlin.math.abs(it.receivedAt - receivedAt) < DUPLICATE_WINDOW_MS
+        }
+    }
+
+    /** "+90 532 111 22 33", "05321112233" and "5321112233" give the same key. */
+    private fun senderKey(sender: String): String {
+        val digits = sender.filter(Char::isDigit)
+        return if (digits.length >= 10 && digits.length == sender.count { it.isLetterOrDigit() }) {
+            digits.takeLast(10)
+        } else {
+            sender.uppercase().filter(Char::isLetterOrDigit)
+        }
+    }
+
+    /** Analyses an incoming SMS unless it was already scanned. Returns null for a duplicate. */
+    suspend fun analyzeIncoming(sender: String, content: String, receivedAt: Long): StoredMessage? =
+        smsLock.withLock {
+            if (alreadyScanned(sender, content, receivedAt)) null
+            else analyzeSms(sender, content, receivedAt)
+        }
+
+    /**
+     * Scans the newest SMS already in the phone's inbox (READ_SMS must be granted).
+     * Messages scanned before are skipped. Returns (scanned, risky) counts.
+     */
+    suspend fun scanInbox(context: Context, limit: Int = 30): Pair<Int, Int> {
+        val inbox = withContext(Dispatchers.IO) { SmsInbox.readLatest(context, limit) }
+        var scanned = 0
+        var risky = 0
+        // Oldest first, so the newest ends up at the top of the list.
+        for (sms in inbox.reversed()) {
+            val message = analyzeIncoming(sms.address, sms.body, sms.date) ?: continue
+            scanned++
+            if (message.isWarning) {
+                risky++
+                // A message that just arrived may have been caught here before the
+                // SMS receiver saw it, so the warning notification is shown from here.
+                if (System.currentTimeMillis() - sms.date < DUPLICATE_WINDOW_MS) {
+                    Notifier.showSmsWarning(context, message)
+                }
+            }
+        }
+        return scanned to risky
+    }
+
+    /** Unique message ids even when several messages are stored in the same millisecond. */
+    private val lastId = AtomicLong(0)
+
+    private fun nextId(): Long {
+        val now = System.currentTimeMillis()
+        return lastId.updateAndGet { previous -> maxOf(previous + 1, now) }
+    }
+
+    // ---------- US-07 ----------
+    suspend fun checkCaller(number: String): CallerResult = api.checkCaller(number)
+
+    /**
+     * Checks an incoming caller and keeps the result, so every screened call is
+     * visible in the app, including calls that were safe or could not be checked.
+     */
+    suspend fun screenCall(number: String): StoredCall {
+        val now = System.currentTimeMillis()
+        val call = try {
+            val r = api.checkCaller(number)
+            StoredCall(nextId(), number, now, r.riskLevel, r.riskScore, r.reasons)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            StoredCall(nextId(), number, now, "UNKNOWN", 0, listOf("Kontrol edilemedi: ${e.message ?: "sunucuya ulaşılamadı"}"))
+        }
+        _calls.value = store.addCall(call)
+        return call
+    }
+
+    /** Records a call that could not be checked in time. */
+    fun recordUncheckedCall(number: String, reason: String): StoredCall {
+        val call = StoredCall(nextId(), number, System.currentTimeMillis(), "UNKNOWN", 0, listOf(reason))
+        _calls.value = store.addCall(call)
+        return call
+    }
+
+    private companion object {
+        const val DUPLICATE_WINDOW_MS = 10 * 60 * 1000L
+    }
+}

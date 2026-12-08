@@ -1,0 +1,13 @@
+{
+  "messages": 4977,
+  "classes": {
+    "normal": 2309,
+    "fraud": 97,
+    "advert": 2571
+  },
+  "test_f1_fraud": 0.95,
+  "test_precision_fraud": 0.905,
+  "test_recall_fraud": 1.0,
+  "test_false_alarm_rate": 0.002,
+  "public_data_used": true
+}
