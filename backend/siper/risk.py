@@ -43,6 +43,7 @@ def assess_sms(
     sender: str = "",
     commercial: bool = False,
     promo: bool = False,
+    transactional: bool = False,
 ) -> RiskAssessment:
     # A registered header such as E-DEVLET is the institution itself, so talking about
     # e-Devlet or the police is not a sign of impersonation there.
@@ -74,6 +75,7 @@ def assess_sms(
     is_advert = (
         (commercial or model_says_advert or header_promo)
         and not dangerous_links and not strong_rules and excused_sender
+        and not transactional
     )
 
     if is_advert:
@@ -145,3 +147,63 @@ def assess_caller(caller: dict | None, e164: str | None) -> RiskAssessment:
     if not reasons:
         reasons.append("Bu numara hakkında şikayet yok.")
     return RiskAssessment(score, level_for(score), reasons)
+
+
+# ---------------------------------------------------------------- Sprint 2
+SCENARIO_SCORE = 70         # one matched scenario makes the risk HIGH
+STRONG_SCENARIO_SCORE = 85  # three or more of its key phrases
+
+
+def assess_trusted(label: str) -> RiskAssessment:
+    """US-04 / US-10: messages and calls from a trusted number are always low risk."""
+    return RiskAssessment(0, "LOW", [f"Güvendiğiniz bir numara: {label}."], category="NORMAL")
+
+
+def apply_scenarios(risk: RiskAssessment, matches) -> RiskAssessment:
+    """US-11: a known fraud scenario in the text raises the risk score."""
+    if not matches:
+        return risk
+    score = risk.risk_score
+    reasons = list(risk.reasons)
+    for m in matches:
+        floor = STRONG_SCENARIO_SCORE if m.strength >= 3 else SCENARIO_SCORE
+        score = max(score + 10, floor)
+        phrases = ", ".join(p.rstrip("*") for p in m.matched_phrases[:4])
+        reasons.insert(0, f"Bilinen bir dolandırıcılık senaryosuna benziyor: {m.scenario.scenario_name} ({phrases}).")
+    score = min(100, score)
+    return RiskAssessment(score, level_for(score), reasons, category="FRAUD")
+
+
+def assess_recording(
+    caller_risk: RiskAssessment,
+    probabilities: dict[str, float] | None,
+    rules: list[Rule],
+    matches,
+    transcript: str,
+) -> RiskAssessment:
+    """US-08 + US-10: risk of a recorded call from the caller's records and what was said."""
+    if not transcript.strip():
+        reasons = ["Kayıtta anlaşılır bir konuşma bulunamadı."] + caller_risk.reasons
+        return RiskAssessment(caller_risk.risk_score, caller_risk.risk_level, reasons, category=_category(caller_risk))
+    score = caller_risk.risk_score
+    reasons = list(caller_risk.reasons)
+    strong = [r for r in rules if r.category in STRONG_FRAUD_CATEGORIES]
+    if strong:
+        score = max(score, min(90, 30 * len(strong)))
+        for r in strong:
+            if r.reason not in reasons:
+                reasons.append(r.reason)
+    fraud_p = (probabilities or {}).get("fraud", 0.0)
+    if fraud_p >= 0.5:
+        score = max(score, int(fraud_p * 80))
+        reasons.append(f"Konuşma dolandırıcılık metinlerine benziyor (model: %{round(fraud_p * 100)}).")
+    risk = RiskAssessment(min(100, score), level_for(min(100, score)), reasons)
+    risk.category = _category(risk)
+    risk = apply_scenarios(risk, matches)
+    if risk.risk_level == "LOW" and not matches:
+        risk.reasons.append("Konuşmada bilinen bir dolandırıcılık senaryosu bulunmadı.")
+    return risk
+
+
+def _category(risk: RiskAssessment) -> str:
+    return "FRAUD" if risk.risk_level != "LOW" else "NORMAL"

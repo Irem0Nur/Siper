@@ -1,0 +1,38 @@
+[
+  {
+    "scenarioId": "FAKE_OFFICIAL",
+    "scenarioName": "Sahte polis veya savcı",
+    "description": "Arayan kendini polis, savcı ya da jandarma olarak tanıtır; adınızın bir soruşturmaya karıştığını söyler ve konuşmayı kimseye anlatmamanızı ister.",
+    "keyPhrases": ["polis*", "savci*", "emniyet*", "jandarma*", "teror*", "sorusturma*", "masak", "gozalti*", "tutukla*", "ifade*", "kimseye soyle*", "kimseye anlat*", "telefonu kapatma*"]
+  },
+  {
+    "scenarioId": "GOLD_HANDOVER",
+    "scenarioName": "Altın veya para teslimi",
+    "description": "Paranızı ya da altınınızı 'güvene almak' için bir poşete koyup kapıya gelen kişiye teslim etmeniz ya da bir hesaba yatırmanız istenir.",
+    "keyPhrases": ["altin*", "poset*", "teslim et*", "nakit*", "kasa*", "guvene al*", "guvenceye al*", "kapiya gel*", "memur gel*", "evdeki para*"]
+  },
+  {
+    "scenarioId": "FAKE_BANK",
+    "scenarioName": "Sahte banka güvenlik birimi",
+    "description": "Bankanın güvenlik biriminden aradığını söyleyen biri kartınızın kopyalandığını ya da şüpheli işlem olduğunu söyler ve şifre veya doğrulama kodu ister.",
+    "keyPhrases": ["banka*", "guvenlik birim*", "kopyalan*", "supheli islem*", "sifre*", "tek kullanimlik", "dogrulama kod*", "kart numara*", "cvv", "hesabinizi koru*", "yeni kart*"]
+  },
+  {
+    "scenarioId": "RELATIVE_EMERGENCY",
+    "scenarioName": "Zor durumdaki yakın",
+    "description": "Bir yakınınız olduğunu söyleyen kişi kaza geçirdiğini, karakolda ya da hastanede olduğunu söyler ve acilen para göndermenizi ister.",
+    "keyPhrases": ["kaza", "kazada", "kaza gecir*", "hastane*", "karakol*", "avukat*", "acil para", "acilen para", "yeni numaram", "telefonum bozuldu", "annecigim", "babacigim"]
+  },
+  {
+    "scenarioId": "PRIZE_LOTTERY",
+    "scenarioName": "Ödül veya çekiliş",
+    "description": "Bir çekilişte ödül kazandığınız söylenir; ödülü almak için önce vergi, masraf ya da kargo ücreti ödemeniz istenir.",
+    "keyPhrases": ["kazandiniz", "cekilis*", "odul*", "ikramiye*", "hediye*", "vergi*", "masraf*", "kargo ucret*", "teslim alabilmeniz"]
+  },
+  {
+    "scenarioId": "FAKE_INVESTMENT",
+    "scenarioName": "Sahte yatırım fırsatı",
+    "description": "Kripto para, borsa ya da forex üzerinden garanti ve yüksek kazanç vaat edilir; bir gruba katılmanız ve para yatırmanız istenir.",
+    "keyPhrases": ["yatirim*", "kripto*", "borsa*", "forex", "garanti kazanc*", "gunluk getiri*", "garantili", "uzman*", "grub*", "kar payi*", "ilk yatirim*"]
+  }
+]
