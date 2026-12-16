@@ -1,4 +1,4 @@
-"""US-08 (re-scoped in the Sprint 1 review): As a subscriber, I can have a recorded
+﻿"""US-08 (re-scoped in the Sprint 1 review): As a subscriber, I can have a recorded
 call converted to text so that its content can be analysed.
 
 Acceptance criteria:
@@ -65,7 +65,7 @@ def test_empty_speech_is_reported(rec_client, rec_auth, fake_transcriber):
     ("notlar.txt", "text/plain", b"hello", 415),
     ("kayit.m4a", "audio/mp4", b"", 400),
     ("kayit.m4a", "audio/mp4", b"0" * (25 * 1024 * 1024 + 1), 413),
-])
+], ids=["not-audio", "empty", "over-25-MB"])
 def test_bad_files_are_refused(rec_client, rec_auth, fake_transcriber, name, ctype, data, status):
     resp = upload(rec_client, rec_auth, data=data, name=name, ctype=ctype)
     assert resp.status_code == status
