@@ -69,8 +69,10 @@ FRAUD_RULES: list[Rule] = [
 ]
 
 # Legal markers of registered commercial messages (İYS rules). Fraudsters do not use them.
+# Codes such as B001/B002 are not used: banks and e-Devlet put them on ordinary
+# information messages (codes, card spending) too.
 COMMERCIAL_MARKERS = re.compile(
-    r"\bmersis\b|\bret ?: ?\w+|\biys\b|\bb000\b|(sms|mesaj)\w* almamak icin|\bilet\w* (red|ret)\w*"
+    r"\bmersis\b|\bret ?: ?\w+|\biys\b|(sms|mesaj)\w* almamak icin|\bilet\w* (red|ret)\w*"
 )
 
 
@@ -79,6 +81,19 @@ PROMO_WORDS = re.compile(
     r"\b(kampanya|indirim|firsat|hediye|ucretsiz|sertifikali|basvuru|kayit|etkinlik|"
     r"yeni sezon|koleksiyon|puan|bonus paket|sizi bekliyor|katilim)\w*"
 )
+
+
+# Information messages (codes, card spending, orders, appointments). They are never
+# adverts, even when the model leans that way: the public training data has none.
+TRANSACTIONAL = re.compile(
+    r"(dogrulama|onay|guvenlik) kod|sifreniz|tek kullanimlik|harcama yapil|islem yapil|"
+    r"hesabiniza .{0,40}(islen|yatir)|ekstreniz|son odeme tarihi|siparisiniz|kargo takip|"
+    r"randevunuz|fatura tutar|odemeniz .{0,20}alin"
+)
+
+
+def is_transactional(text: str) -> bool:
+    return bool(TRANSACTIONAL.search(normalize_text(text)))
 
 
 def has_promo_words(text: str) -> bool:
