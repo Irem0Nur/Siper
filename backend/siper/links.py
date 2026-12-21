@@ -72,10 +72,27 @@ def extract_links(text: str) -> list[str]:
 
 
 def _host(url: str) -> str:
+    """Safely extract and normalize the hostname."""
+    if not url or not isinstance(url, str):
+        return ""
+
+    url = url.strip()
+
     if not re.match(r"(?i)^https?://", url):
         url = "http://" + url
-    return (urlsplit(url).hostname or "").lower().strip(".")
 
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+
+        if not host:
+            return ""
+
+        # Normalize Unicode domain names.
+        return host.encode("idna").decode("ascii")
+
+    except (ValueError, UnicodeError):
+        return ""
 
 def registrable_domain(host: str) -> str:
     parts = host.split(".")
