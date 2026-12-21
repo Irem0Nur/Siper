@@ -51,6 +51,27 @@ def test_sms_stays_short_even_with_long_names():
     assert len(alert_text(alert)) <= MAX_SMS_LENGTH
 
 
+def test_long_names_keep_the_caller_number_and_the_scenario():
+    alert = RiskAlert(
+        "Ayşe Fatma Nur Yılmaz Kaya Demir Öztürk",
+        "+908501234567",
+        ("Sahte polis veya savcı " + "çok uzun açıklama " * 8, "Altın veya para teslimi"),
+        95,
+    )
+    text = alert_text(alert)
+    assert len(text) <= MAX_SMS_LENGTH
+    assert "Arayan: +908501234567." in text  # the caller number is never cut
+    assert "Sahte polis veya savcı" in text  # the first scenario is still named
+    assert text.endswith("Lütfen hemen arayın.")
+
+
+def test_second_scenario_is_dropped_before_the_first_is_cut():
+    alert = RiskAlert("Ayşe", "+908501234567", ("Sahte polis veya savcı", "X" * 90), 95)
+    text = alert_text(alert)
+    assert "Sahte polis veya savcı." in text
+    assert "X" * 20 not in text
+
+
 def test_push_delivered_means_no_sms():
     sms, push = FakeSmsGateway(), FakePush(delivered=True)
     results = notify_contacts(["05321112233"], ALERT, sms, push)
@@ -90,6 +111,28 @@ def test_each_contact_is_handled_once_and_separately():
     assert by_number["+905321112233"].ok
     assert not by_number["+905324445566"].ok and "sms failed" in by_number["+905324445566"].detail
     assert by_number["123"].channel == "none"
+
+
+class BrokenSms:
+    """An SMS gateway that loses its connection for one number."""
+
+    def __init__(self, broken_for):
+        self.broken_for = broken_for
+        self.sent = []
+
+    def send(self, phone_number, text):
+        if phone_number == self.broken_for:
+            raise ConnectionError("gateway down")
+        self.sent.append(phone_number)
+        return True
+
+
+def test_sms_error_for_one_contact_does_not_stop_the_others():
+    sms = BrokenSms(broken_for="+905321112233")
+    results = notify_contacts(["05321112233", "05324445566"], ALERT, sms, FakePush(delivered=False))
+    assert [r.ok for r in results] == [False, True]
+    assert "sms error: gateway down" in results[0].detail
+    assert sms.sent == ["+905324445566"]
 
 
 @pytest.mark.parametrize("contacts", [[], ["abc"]])

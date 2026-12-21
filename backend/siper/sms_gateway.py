@@ -14,6 +14,7 @@ from .phone import normalize
 
 MAX_SCENARIOS_IN_SMS = 2
 MAX_SMS_LENGTH = 201  # three SMS parts with Turkish letters (3 x 67)
+MAX_NAME_LENGTH = 30  # a very long name is shortened before anything else
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,14 @@ class Delivery:
 
 class PushSender(Protocol):
     def send(self, phone_number: str, alert: RiskAlert) -> bool:
-        """Return True if the push notification reached the contact's phone."""
+        """Return True if the push service accepted the notification for this contact.
+
+        With Firebase Cloud Messaging this means: the contact has a registered
+        device token and FCM accepted the message. FCM cannot confirm right away
+        that the phone showed it, so "accepted" is the most we can know here.
+        Return False when the contact has no device token or FCM refuses the
+        message (for example, the token is no longer valid); then an SMS is sent.
+        """
 
 
 class SmsGateway(Protocol):
@@ -60,16 +68,34 @@ class FakeSmsGateway:
         return True
 
 
+def _shorten(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def alert_text(alert: RiskAlert) -> str:
-    """The Turkish SMS text. It always names the caller number and the scenario."""
+    """The Turkish SMS text. It always keeps the caller number and the first scenario.
+
+    If the text is too long, the subscriber's name is shortened first, then the
+    second scenario is dropped, then the scenario name is shortened. The caller
+    number is never cut.
+    """
     caller = alert.caller_number or "bilinmeyen numara"
-    text = f"Siper uyarısı: {alert.subscriber_name} yüksek riskli bir arama aldı. Arayan: {caller}."
+    name = _shorten(alert.subscriber_name.strip() or "Aboneniz", MAX_NAME_LENGTH)
     names = list(alert.scenario_names[:MAX_SCENARIOS_IN_SMS])
-    if names:
-        text += f" Benzeyen senaryo: {', '.join(names)}."
-    text += " Lütfen hemen arayın."
-    if len(text) > MAX_SMS_LENGTH:  # very long names: keep the caller, shorten the rest
-        text = text[: MAX_SMS_LENGTH - 1] + "…"
+
+    def build(scenarios: list[str]) -> str:
+        text = f"Siper uyarısı: {name} yüksek riskli bir arama aldı. Arayan: {caller}."
+        if scenarios:
+            text += f" Benzeyen senaryo: {', '.join(scenarios)}."
+        return text + " Lütfen hemen arayın."
+
+    text = build(names)
+    if len(text) > MAX_SMS_LENGTH and len(names) > 1:
+        names = names[:1]
+        text = build(names)
+    if len(text) > MAX_SMS_LENGTH and names:
+        room = len(names[0]) - (len(text) - MAX_SMS_LENGTH)
+        text = build([_shorten(names[0], max(room, 10))])
     return text
 
 
@@ -103,6 +129,10 @@ def notify_contacts(
         else:
             reason = "no push service"
 
-        ok = sms.send(number, text)
-        results.append(Delivery(number, "sms", ok, reason if ok else f"{reason}; sms failed"))
+        try:
+            ok = sms.send(number, text)
+            detail = reason if ok else f"{reason}; sms failed"
+        except Exception as exc:  # one failed SMS must not stop the other contacts
+            ok, detail = False, f"{reason}; sms error: {exc}"
+        results.append(Delivery(number, "sms", ok, detail))
     return results
