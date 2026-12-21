@@ -82,11 +82,14 @@ def assess_sms(
         if commercial:
             reasons.append("Kayıtlı ticari ileti işaretleri var (Mersis, İYS veya ret bilgisi).")
 
-    # Who sent it is a risk factor of its own.
+       # Who sent it is a risk factor of its own.
     if sender_kind == "header" and not dangerous_links:
-        if score >= 20:
-            reasons.append(f"Gönderen kayıtlı bir başlık ({sender}); sıradan bir numara değil.")
-        score = round(score * 0.5)
+        if not strong_rules and (fraud_p is None or fraud_p < 0.4):
+            score = round(score * 0.5)
+        elif score >= 40:
+            reasons.append(
+                "Kurumsal gönderen adı tek başına güvenilirlik kanıtı değildir."
+            )
     elif sender_kind in ("mobile", "international") and any(r.category == "institution" for r in rules):
         score += 20
         reasons.append("Resmi bir kurum adına konuşuyor ama mesaj sıradan bir telefon numarasından gelmiş.")
@@ -119,29 +122,55 @@ def assess_sms(
 
 def assess_caller(caller: dict | None, e164: str | None) -> RiskAssessment:
     """US-07: risk of an incoming call from the caller's records."""
+
     if e164 is None:
-        return RiskAssessment(50, "MEDIUM", ["Numara gizli ya da okunamıyor."])
+        return RiskAssessment(
+            50, "MEDIUM",
+            ["Numara gizli ya da okunamıyor."]
+        )
+
     if caller is None:
-        reasons = ["Bu numara hakkında kayıt yok."]
         score = 0
+        reasons = ["Bu numara hakkında kayıt yok."]
+
         if not e164.startswith("+90"):
             score = 40
             reasons = ["Yurt dışı kaynaklı bir numara; dikkatli olun."]
+
         return RiskAssessment(score, level_for(score), reasons)
-    if caller["is_verified_institution"]:
-        name = caller["institution_name"] or "doğrulanmış kurum"
-        return RiskAssessment(0, "LOW", [f"Doğrulanmış kurum numarası: {name}."])
+
     score, reasons = 0, []
+
+    # Spoofing detection takes priority over institution verification.
     if caller["is_spoofed"]:
         score = 90
-        reasons.append("Bu numaranın taklit edildiği (spoofing) biliniyor.")
+        reasons.append(
+            "Bu numaranın taklit edildiği (spoofing) biliniyor."
+        )
+
     complaints = caller["complaint_count"]
+
     if complaints:
         score = max(score, min(100, 40 + 15 * complaints))
-        reasons.append(f"Bu numara hakkında {complaints} dolandırıcılık şikayeti var.")
+        reasons.append(
+            f"Bu numara hakkında {complaints} dolandırıcılık şikayeti var."
+        )
+
+    if caller["is_verified_institution"]:
+        name = caller["institution_name"] or "doğrulanmış kurum"
+
+        if score == 0:
+            reasons.append(f"Doğrulanmış kurum numarası: {name}.")
+        else:
+            reasons.append(
+                f"{name} kayıtlı bir kurum olsa da risk belirtileri mevcut."
+            )
+
     if not caller["phone_number"].startswith("+90"):
         score = max(score, 40)
         reasons.append("Yurt dışı kaynaklı bir numara.")
+
     if not reasons:
         reasons.append("Bu numara hakkında şikayet yok.")
+
     return RiskAssessment(score, level_for(score), reasons)
