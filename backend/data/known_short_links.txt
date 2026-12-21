@@ -1,0 +1,5 @@
+# US-19: short-link domains that well-known companies use in their own SMS.
+# One domain per line. Subdomains are included (app.hb.biz matches hb.biz).
+hb.biz
+ty.gl
+tgo.gl

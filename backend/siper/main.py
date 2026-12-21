@@ -1,4 +1,8 @@
-"""Siper REST API (Sprint 1: US-01, US-02, US-05, US-06, US-07).
+"""Siper REST API.
+
+Sprint 1: US-01, US-02, US-05, US-06, US-07.
+Sprint 2: US-04 trusted numbers, US-08 recorded call transcription,
+          US-10 risk score and level, US-11 fraud scenarios, US-19 brand short links.
 
 Run:  uvicorn siper.main:app --host 0.0.0.0 --port 8000
 """
@@ -7,24 +11,30 @@ import hmac
 import json
 import os
 import secrets
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from . import phone
-from .classifier import FraudClassifier, has_commercial_markers, has_promo_words, sender_kind
+from .classifier import FraudClassifier, has_commercial_markers, has_promo_words, is_transactional, sender_kind
 from .db import Database
 from .links import LinkChecker
-from .risk import assess_caller, assess_sms
+from .risk import RiskAssessment, apply_scenarios, assess_caller, assess_recording, assess_sms, assess_trusted
+from .scenarios import ScenarioMatcher
+from .transcriber import Transcriber, TranscriberUnavailable, WhisperTranscriber
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 CODE_TTL_SECONDS = 300
 MAX_CODE_ATTEMPTS = 5
 MAX_TRUSTED_CONTACTS = 3
+MAX_TRUSTED_NUMBERS = 50
+MAX_RECORDING_BYTES = 25 * 1024 * 1024
+AUDIO_EXTENSIONS = {".m4a", ".mp3", ".wav", ".ogg", ".oga", ".opus", ".amr", ".3gp", ".aac", ".flac", ".webm"}
 RELATIONSHIPS = {"Anne", "Baba", "Eş", "Çocuk", "Kardeş", "Akraba", "Arkadaş", "Diğer"}
 
 
@@ -53,6 +63,11 @@ class ContactRequest(BaseModel):
     relationship: str
 
 
+class TrustedNumberRequest(BaseModel):
+    phoneNumber: str
+    label: str = Field(min_length=1, max_length=40)
+
+
 class SmsRequest(BaseModel):
     sender: str = Field(max_length=64)
     content: str = Field(min_length=1, max_length=5000)
@@ -63,15 +78,23 @@ def create_app(
     model_path: Path = DATA_DIR / "model.joblib",
     phishing_path: Path = DATA_DIR / "phishing_domains.txt",
     callers_path: Path = DATA_DIR / "callers_seed.csv",
+    scenarios_path: Path = DATA_DIR / "fraud_scenarios.json",
+    known_links_path: Path = DATA_DIR / "known_short_links.txt",
+    transcriber: Transcriber | None = None,
     dev_mode: bool = True,
 ) -> FastAPI:
     db = Database(db_path)
     db.load_callers(callers_path)
     classifier = FraudClassifier.load(model_path)
     # The USOM list is optional: scripts/update_phishing_list.py downloads it.
-    link_checker = LinkChecker.from_files(phishing_path, phishing_path.with_name("phishing_domains_usom.txt"))
+    link_checker = LinkChecker.from_files(
+        phishing_path, phishing_path.with_name("phishing_domains_usom.txt"), known_short_links=known_links_path
+    )
+    scenario_matcher = ScenarioMatcher.load(scenarios_path)
+    db.load_scenarios(scenario_matcher.scenarios)
+    transcriber = transcriber or WhisperTranscriber()
 
-    app = FastAPI(title="Siper API", version="0.1.0 (Sprint 1)")
+    app = FastAPI(title="Siper API", version="0.2.0 (Sprint 2)")
 
     # ---------- helpers ----------
     def subscriber_dict(row) -> dict:
@@ -114,6 +137,8 @@ def create_app(
             "status": "ok",
             "modelLoaded": classifier.model_loaded,
             "phishingDomains": len(link_checker.phishing_domains),
+            "fraudScenarios": len(scenario_matcher.scenarios),
+            "transcriberInstalled": getattr(transcriber, "available", True),
             "devMode": dev_mode,
         }
 
@@ -232,43 +257,20 @@ def create_app(
         return subscriber_dict(db.one("SELECT * FROM subscriber WHERE subscriber_id = ?", (sub["subscriber_id"],)))
 
     # ---------- US-05 + US-06: SMS analysis ----------
-    def caller_row(e164: str | None):
-        return db.one("SELECT * FROM caller WHERE phone_number = ?", (e164,)) if e164 else None
-
-    def save(sub, kind: str, number: str | None, content: str | None, risk) -> int:
-        now = _now()
-        cur = db.execute(
-            """INSERT INTO communication (subscriber_id, kind, caller_number, content, received_time)
-               VALUES (?, ?, ?, ?, ?)""",
-            (sub["subscriber_id"], kind, number, content, now),
-        )
-        db.execute(
-            """INSERT INTO risk_assessment (communication_id, risk_score, risk_level, reasons, assessment_time)
-               VALUES (?, ?, ?, ?, ?)""",
-            (cur.lastrowid, risk.risk_score, risk.risk_level, json.dumps(risk.reasons, ensure_ascii=False), now),
-        )
-        return cur.lastrowid
+    def save(sub, kind: str, number: str | None, content: str | None, risk, **extra) -> int:
+        return db.save_communication(sub["subscriber_id"], kind, number, content, risk, _now(), **extra)
 
     @app.post("/sms/analyze")
     def analyze_sms(body: SmsRequest, sub=Depends(current_subscriber)):
         sender_e164 = phone.normalize(body.sender)
-        caller = caller_row(sender_e164)
-        links = link_checker.check_text(body.content)
-        if caller is not None and caller["is_verified_institution"]:
-            complaints = 0
+        links = link_checker.check_text(body.content, sender=body.sender.strip())
+        trusted = db.trusted_label(sub["subscriber_id"], sender_e164)
+        matches = []
+        if trusted:
+            risk = assess_trusted(trusted)
         else:
-            complaints = caller["complaint_count"] if caller else 0
-        risk = assess_sms(
-            classifier.probabilities(body.content),
-            FraudClassifier.matching_rules(body.content),
-            links,
-            sender_complaints=complaints,
-            sender_kind=sender_kind(body.sender),
-            sender=body.sender.strip(),
-            commercial=has_commercial_markers(body.content),
-            promo=has_promo_words(body.content),
-        )
-        communication_id = save(sub, "SMS", sender_e164 or body.sender, body.content, risk)
+            risk, matches = sms_risk(body, sender_e164, links)
+        communication_id = save(sub, "SMS", sender_e164 or body.sender, body.content, risk, scenario_matches=matches)
         return {
             "communicationId": communication_id,
             "isFraud": risk.is_fraud,
@@ -277,7 +279,35 @@ def create_app(
             "riskLevel": risk.risk_level,
             "reasons": risk.reasons,
             "links": [l.as_dict() for l in links],
+            "scenarios": [m.as_dict() for m in matches],
         }
+
+    def sms_risk(body: SmsRequest, sender_e164: str | None, links) -> tuple[RiskAssessment, list]:
+        caller = db.find_caller(sender_e164)
+        if caller is not None and caller["is_verified_institution"]:
+            complaints = 0
+        else:
+            complaints = caller["complaint_count"] if caller else 0
+        kind = sender_kind(body.sender)
+        risk = assess_sms(
+            classifier.probabilities(body.content),
+            FraudClassifier.matching_rules(body.content),
+            links,
+            sender_complaints=complaints,
+            sender_kind=kind,
+            sender=body.sender.strip(),
+            commercial=has_commercial_markers(body.content),
+            promo=has_promo_words(body.content),
+            transactional=is_transactional(body.content),
+        )
+        # US-11: scenarios are checked in messages from ordinary numbers. Banks, shops
+        # and e-Devlet send from registered headers, and their codes and campaigns
+        # would otherwise look like the "fake bank" or "prize" scenarios.
+        matches = []
+        if kind not in ("header", "shortcode") or risk.risk_level != "LOW":
+            matches = scenario_matcher.match(body.content)
+            risk = apply_scenarios(risk, matches)
+        return risk, matches
 
     @app.get("/sms/history")
     def sms_history(limit: int = Query(50, ge=1, le=200), sub=Depends(current_subscriber)):
@@ -306,8 +336,9 @@ def create_app(
     @app.get("/callers/check")
     def check_caller(number: str = Query(""), sub=Depends(current_subscriber)):
         e164 = phone.normalize(number)
-        caller = caller_row(e164)
-        risk = assess_caller(dict(caller) if caller else None, e164)
+        caller = db.find_caller(e164)
+        trusted = db.trusted_label(sub["subscriber_id"], e164)
+        risk = assess_trusted(trusted) if trusted else assess_caller(caller, e164)
         save(sub, "CALL", e164 or number or None, None, risk)
         return {
             "phoneNumber": e164,
@@ -317,6 +348,116 @@ def create_app(
             "riskScore": risk.risk_score,
             "riskLevel": risk.risk_level,
             "reasons": risk.reasons,
+        }
+
+    # ---------- US-04: trusted numbers ----------
+    def trusted_number_dict(row) -> dict:
+        return {
+            "numberId": row["number_id"],
+            "phoneNumber": row["phone_number"],
+            "label": row["label"],
+            "addedDate": row["added_date"],
+        }
+
+    @app.get("/trusted-numbers")
+    def list_trusted_numbers(sub=Depends(current_subscriber)):
+        return [trusted_number_dict(r) for r in db.trusted_numbers(sub["subscriber_id"])]
+
+    @app.post("/trusted-numbers", status_code=201)
+    def add_trusted_number(body: TrustedNumberRequest, sub=Depends(current_subscriber)):
+        number = phone.normalize(body.phoneNumber)
+        if number is None:
+            raise HTTPException(400, "Telefon numarası geçersiz.")
+        if number == sub["phone_number"]:
+            raise HTTPException(400, "Kendi numaranızı eklemenize gerek yok.")
+        existing = db.trusted_numbers(sub["subscriber_id"])
+        if len(existing) >= MAX_TRUSTED_NUMBERS:
+            raise HTTPException(409, f"En fazla {MAX_TRUSTED_NUMBERS} güvenilir numara ekleyebilirsiniz.")
+        if any(r["phone_number"] == number for r in existing):
+            raise HTTPException(409, "Bu numara zaten güvenilir numaralarınız arasında.")
+        row = db.add_trusted_number(sub["subscriber_id"], number, body.label.strip(), _now())
+        return trusted_number_dict(row)
+
+    @app.delete("/trusted-numbers/{number_id}", status_code=204)
+    def delete_trusted_number(number_id: int, sub=Depends(current_subscriber)):
+        if not db.delete_trusted_number(sub["subscriber_id"], number_id):
+            raise HTTPException(404, "Numara bulunamadı.")
+
+    # ---------- US-11: fraud scenarios ----------
+    @app.get("/scenarios")
+    def list_scenarios():
+        return [
+            {
+                "scenarioId": sc.scenario_id,
+                "scenarioName": sc.scenario_name,
+                "description": sc.description,
+                "keyPhrases": [p.rstrip("*") for p in sc.key_phrases],
+            }
+            for sc in scenario_matcher.scenarios
+        ]
+
+    # ---------- US-08 (+ US-10, US-11): recorded call ----------
+    @app.post("/calls/recording")
+    async def analyze_recording(
+        file: UploadFile = File(...),
+        callerNumber: str = Form(""),
+        sub=Depends(current_subscriber),
+    ):
+        suffix = Path(file.filename or "").suffix.lower()
+        is_audio = (file.content_type or "").startswith("audio/") or suffix in AUDIO_EXTENSIONS
+        if not is_audio:
+            raise HTTPException(415, "Lütfen bir ses kaydı gönderin (m4a, mp3, wav, ogg, amr).")
+        data = await file.read(MAX_RECORDING_BYTES + 1)
+        if len(data) > MAX_RECORDING_BYTES:
+            raise HTTPException(413, "Kayıt çok büyük; en fazla 25 MB gönderin.")
+        if not data:
+            raise HTTPException(400, "Ses dosyası boş.")
+        e164 = phone.normalize(callerNumber) if callerNumber.strip() else None
+        if callerNumber.strip() and e164 is None:
+            raise HTTPException(400, "Arayan numara geçersiz; boş bırakabilir ya da 05xx ile yazabilirsiniz.")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            audio_path = Path(tmp) / f"recording{suffix or '.audio'}"
+            audio_path.write_bytes(data)
+            try:
+                transcript = transcriber.transcribe(audio_path)
+            except TranscriberUnavailable as e:
+                raise HTTPException(503, str(e))
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+
+        trusted = db.trusted_label(sub["subscriber_id"], e164)
+        matches = []
+        if trusted:
+            risk = assess_trusted(trusted)
+        else:
+            caller_risk = (
+                assess_caller(db.find_caller(e164), e164) if callerNumber.strip()
+                else RiskAssessment(0, "LOW", [])
+            )
+            matches = scenario_matcher.match(transcript.text)
+            risk = assess_recording(
+                caller_risk,
+                classifier.probabilities(transcript.text) if transcript.text else None,
+                FraudClassifier.matching_rules(transcript.text),
+                matches,
+                transcript.text,
+            )
+        communication_id = save(
+            sub, "CALL", e164 or (callerNumber.strip() or None), None, risk,
+            transcript=transcript.text, duration_seconds=transcript.duration_seconds, scenario_matches=matches,
+        )
+        return {
+            "communicationId": communication_id,
+            "phoneNumber": e164,
+            "transcript": transcript.text,
+            "durationSeconds": transcript.duration_seconds,
+            "processingSeconds": transcript.processing_seconds,
+            "riskScore": risk.risk_score,
+            "riskLevel": risk.risk_level,
+            "category": risk.category,
+            "reasons": risk.reasons,
+            "scenarios": [m.as_dict() for m in matches],
         }
 
     return app

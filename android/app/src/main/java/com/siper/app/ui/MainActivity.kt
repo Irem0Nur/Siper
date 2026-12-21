@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Telephony
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openMessageFrom(intent)
+        if (savedInstanceState == null) receiveSharedRecording(intent)
         setContent {
             SiperTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
@@ -78,6 +80,16 @@ class MainActivity : ComponentActivity() {
                             onDismissMessages = viewModel::dismissMessages,
                         )
                     }
+                    Screen.TRUSTED -> {
+                        BackHandler { viewModel.backToHome() }
+                        TrustedNumbersScreen(
+                            state = state,
+                            onAdd = viewModel::addTrustedNumber,
+                            onDelete = viewModel::deleteTrustedNumber,
+                            onBack = viewModel::backToHome,
+                            onDismissMessages = viewModel::dismissMessages,
+                        )
+                    }
                     Screen.HOME -> HomeScreen(
                         state = state,
                         messages = messages,
@@ -87,6 +99,12 @@ class MainActivity : ComponentActivity() {
                         onPermissionDenied = viewModel::permissionDenied,
                         onOpenMessage = viewModel::openMessage,
                         onContacts = viewModel::openContacts,
+                        onTrustedNumbers = viewModel::openTrustedNumbers,
+                        onRecordingPicked = viewModel::onRecordingPicked,
+                        onSendRecording = viewModel::sendRecording,
+                        onCancelRecording = viewModel::cancelRecording,
+                        onOpenCall = viewModel::openCall,
+                        onTrustNumber = viewModel::trustNumber,
                         onSettings = { showServer = true },
                         onLogout = viewModel::logout,
                         onDismissMessages = viewModel::dismissMessages,
@@ -102,6 +120,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openMessageFrom(intent)
+        receiveSharedRecording(intent)
+    }
+
+    /** US-08: a recording shared from the phone's call recorder ("Share → Siper"). */
+    private fun receiveSharedRecording(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val uri = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        viewModel.onRecordingPicked(uri)
     }
 
     /** A tap on a warning notification opens that message. */
