@@ -152,3 +152,14 @@ def test_campaign_from_registered_header_is_advert(client, auth, sender, message
     result = analyze(client, auth, message, sender=sender)
     assert result["riskLevel"] == "LOW", result
     assert result["category"] == "ADVERT"
+
+
+@pytest.mark.parametrize("sender,message", [
+    ("E-DEVLET", "Doğrulama kodunuz : 123456. Bu mesaj e-Devlet Kapısı tarafından 08/12/2026 17:35:37 itibariyle gönderilmiştir. B002"),
+    ("YAPIKREDI", "1234 ile biten kartınızla MARKET mağazasından 08.12.2026 15:43 tarihinde 245,90 TL harcama yapılmıştır. B002"),
+])
+def test_information_messages_are_not_adverts(client, auth, sender, message):
+    # B001/B002 codes appear on bank and e-Devlet information messages too.
+    result = analyze(client, auth, message, sender=sender)
+    assert result["riskLevel"] == "LOW"
+    assert result["category"] == "NORMAL", result

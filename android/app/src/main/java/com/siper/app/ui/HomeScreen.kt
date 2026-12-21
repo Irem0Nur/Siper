@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -79,6 +81,12 @@ fun HomeScreen(
     onPermissionDenied: (String) -> Unit,
     onOpenMessage: (Long?) -> Unit,
     onContacts: () -> Unit,
+    onTrustedNumbers: () -> Unit,
+    onRecordingPicked: (Uri?) -> Unit,
+    onSendRecording: (callerNumber: String) -> Unit,
+    onCancelRecording: () -> Unit,
+    onOpenCall: (Long?) -> Unit,
+    onTrustNumber: (phone: String, label: String) -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
     onDismissMessages: () -> Unit,
@@ -89,6 +97,8 @@ fun HomeScreen(
         if (ok) onScanInbox() else onPermissionDenied("SMS okuma")
     }
     val openMessage = messages.firstOrNull { it.id == state.openMessageId }
+    val openCall = calls.firstOrNull { it.id == state.openCallId }
+    val pickRecording = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), onRecordingPicked)
 
     SiperScaffold("Siper", state, onDismissMessages, onSettings = onSettings) { padding ->
         LazyColumn(
@@ -139,11 +149,30 @@ fun HomeScreen(
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onContacts) { Text("Güvenilir kişiler (${state.contacts.size})") }
-                    TextButton(onClick = onLogout) { Text("Çıkış yap") }
+                // US-08: Android does not let apps hear calls, so the user records the
+                // call with the phone's recorder and sends the recording here.
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Bir görüşme kaydını kontrol et", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Şüpheli bir aramayı telefonunuzun arama kaydı özelliğiyle kaydedin. Kaydı buradan seçin " +
+                                "ya da kayıt uygulamasında Paylaş → Siper deyin. Konuşma metne çevrilir ve bilinen " +
+                                "dolandırıcılık senaryolarıyla karşılaştırılır.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(onClick = { pickRecording.launch("audio/*") }, enabled = !state.loading) {
+                            Text("Kayıt seç")
+                        }
+                    }
                 }
             }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onContacts) { Text("Güvenilir kişiler (${state.contacts.size})") }
+                    OutlinedButton(onClick = onTrustedNumbers) { Text("Güvenilir numaralar") }
+                }
+            }
+            item { TextButton(onClick = onLogout) { Text("Çıkış yap") } }
             item {
                 Text("Kontrol edilen aramalar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             }
@@ -155,7 +184,7 @@ fun HomeScreen(
                     )
                 }
             }
-            items(calls.take(5), key = { "call-${it.id}" }) { call -> CallCard(call) }
+            items(calls.take(5), key = { "call-${it.id}" }) { call -> CallCard(call, onClick = { onOpenCall(call.id) }) }
             item {
                 Text("Kontrol edilen mesajlar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             }
@@ -174,9 +203,117 @@ fun HomeScreen(
     }
 
     if (openMessage != null) {
-        MessageDialog(openMessage, onDismiss = { onOpenMessage(null) })
+        MessageDialog(openMessage, onDismiss = { onOpenMessage(null) }, onTrust = onTrustNumber)
+    }
+    if (openCall != null) {
+        CallDialog(openCall, onDismiss = { onOpenCall(null) }, onTrust = onTrustNumber)
+    }
+    if (state.pendingRecording != null) {
+        RecordingDialog(onSend = onSendRecording, onCancel = onCancelRecording)
     }
 }
+
+/** Asks who made the recorded call before the recording is sent (US-08). */
+@Composable
+private fun RecordingDialog(onSend: (String) -> Unit, onCancel: () -> Unit) {
+    var number by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Görüşme kaydını kontrol et") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Sizi arayan numarayı biliyorsanız yazın; şikayet kayıtları da kontrol edilir. Bilmiyorsanız boş bırakın.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = number,
+                    onValueChange = { number = it },
+                    label = { Text("Arayan numara (isteğe bağlı)") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSend(number) }) { Text("Gönder") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Vazgeç") } },
+    )
+}
+
+/** A checked call with its reasons; a recorded call also shows its transcript (US-07, US-08, US-11). */
+@Composable
+private fun CallDialog(call: StoredCall, onDismiss: () -> Unit, onTrust: (String, String) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(color = riskColor(call.riskLevel), shape = CircleShape) {
+                    Text(
+                        riskLabel(call.riskLevel),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("Risk puanı ${call.riskScore}", style = MaterialTheme.typography.titleMedium)
+            }
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Arayan: ${call.number.ifBlank { "bilinmiyor" }}", style = MaterialTheme.typography.labelLarge)
+                if (call.isRecording) {
+                    val length = call.durationSeconds?.let { "${it.toInt() / 60} dk ${it.toInt() % 60} sn" } ?: "?"
+                    val took = call.processingSeconds?.let { " · metne çevirme ${it.toInt()} sn" } ?: ""
+                    Text("Kayıt: $length$took", style = MaterialTheme.typography.bodySmall)
+                    if (call.scenarios.isNotEmpty()) {
+                        Text(
+                            "Benzeyen senaryo: " + call.scenarios.joinToString(", "),
+                            color = RiskHigh,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    HorizontalDivider()
+                    Text("Konuşmanın metni", style = MaterialTheme.typography.labelLarge)
+                    Text(call.transcript.orEmpty().ifBlank { "(Anlaşılır bir konuşma bulunamadı.)" }, style = MaterialTheme.typography.bodySmall)
+                }
+                HorizontalDivider()
+                call.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                if (looksLikePhone(call.number)) TrustNumberRow(call.number, onTrust)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
+    )
+}
+
+/** "Trust this number" with a short name, shown in message and call details (US-04). */
+@Composable
+private fun TrustNumberRow(number: String, onTrust: (String, String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var label by remember { mutableStateOf("") }
+    if (!open) {
+        TextButton(onClick = { open = true }) { Text("Bu numaraya güven") }
+        return
+    }
+    HorizontalDivider()
+    OutlinedTextField(
+        value = label,
+        onValueChange = { label = it },
+        label = { Text("Kimin numarası?") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    TextButton(onClick = { onTrust(number, label) }, enabled = label.isNotBlank()) { Text("Güvenilir numaralara ekle") }
+}
+
+private fun looksLikePhone(text: String) = text.count(Char::isDigit) >= 10 && text.none(Char::isLetter)
 
 /** Shows which permissions Siper still needs and lets the user grant them. */
 @Composable
@@ -287,10 +424,10 @@ private fun MessageCard(message: StoredMessage, onClick: () -> Unit) {
 
 /** One checked incoming call (US-07). */
 @Composable
-private fun CallCard(call: StoredCall) {
+private fun CallCard(call: StoredCall, onClick: () -> Unit) {
     val color = riskColor(call.riskLevel)
     Card(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = if (call.isWarning) color.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface
         ),
@@ -307,7 +444,7 @@ private fun CallCard(call: StoredCall) {
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "📞 " + call.number.ifBlank { "Gizli numara" },
+                    (if (call.isRecording) "🎙 Kayıt · " else "📞 ") + call.number.ifBlank { if (call.isRecording) "arayan bilinmiyor" else "Gizli numara" },
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -319,6 +456,8 @@ private fun CallCard(call: StoredCall) {
                 call.reasons.joinToString(" "),
                 color = if (call.isWarning) color else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -343,7 +482,7 @@ private val AdvertColor = Color(0xFF5C6B8A)
 
 /** Message details with every reason; links ask for confirmation before they open (US-06). */
 @Composable
-private fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
+private fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit, onTrust: (String, String) -> Unit) {
     val context = LocalContext.current
     var pendingLink by remember { mutableStateOf<LinkResult?>(null) }
 
@@ -357,7 +496,7 @@ private fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Gönderen: ${message.sender}", style = MaterialTheme.typography.labelLarge)
                 Text(message.content, style = MaterialTheme.typography.bodyMedium)
                 HorizontalDivider()
@@ -374,6 +513,7 @@ private fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
                         )
                     }
                 }
+                if (looksLikePhone(message.sender)) TrustNumberRow(message.sender, onTrust)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
