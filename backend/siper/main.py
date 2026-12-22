@@ -3,6 +3,7 @@
 Sprint 1: US-01, US-02, US-05, US-06, US-07.
 Sprint 2: US-04 trusted numbers, US-08 recorded call transcription,
           US-10 risk score and level, US-11 fraud scenarios, US-19 brand short links.
+Sprint 3: US-14 notify trusted contacts (push, or SMS when push fails).
 
 Run:  uvicorn siper.main:app --host 0.0.0.0 --port 8000
 """
@@ -25,6 +26,7 @@ from .db import Database
 from .links import LinkChecker
 from .risk import RiskAssessment, apply_scenarios, assess_caller, assess_recording, assess_sms, assess_trusted
 from .scenarios import ScenarioMatcher
+from .sms_gateway import ConsoleSmsGateway, PushSender, RiskAlert, SmsGateway, notify_contacts
 from .transcriber import Transcriber, TranscriberUnavailable, WhisperTranscriber
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -81,6 +83,8 @@ def create_app(
     scenarios_path: Path = DATA_DIR / "fraud_scenarios.json",
     known_links_path: Path = DATA_DIR / "known_short_links.txt",
     transcriber: Transcriber | None = None,
+    sms_gateway: SmsGateway | None = None,
+    push_sender: PushSender | None = None,
     dev_mode: bool = True,
 ) -> FastAPI:
     db = Database(db_path)
@@ -93,6 +97,9 @@ def create_app(
     scenario_matcher = ScenarioMatcher.load(scenarios_path)
     db.load_scenarios(scenario_matcher.scenarios)
     transcriber = transcriber or WhisperTranscriber()
+    # US-14: no real SMS gateway yet (US-20), so SMS are printed in the server window.
+    # İrem's PushSender (Firebase) is passed in as push_sender when it is ready.
+    sms_gateway = sms_gateway or ConsoleSmsGateway()
 
     app = FastAPI(title="Siper API", version="0.2.0 (Sprint 2)")
 
@@ -139,6 +146,7 @@ def create_app(
             "phishingDomains": len(link_checker.phishing_domains),
             "fraudScenarios": len(scenario_matcher.scenarios),
             "transcriberInstalled": getattr(transcriber, "available", True),
+            "pushConfigured": push_sender is not None,
             "devMode": dev_mode,
         }
 
@@ -447,6 +455,7 @@ def create_app(
             sub, "CALL", e164 or (callerNumber.strip() or None), None, risk,
             transcript=transcript.text, duration_seconds=transcript.duration_seconds, scenario_matches=matches,
         )
+        notified = notify_trusted_contacts(sub, communication_id, e164, risk, matches)
         return {
             "communicationId": communication_id,
             "phoneNumber": e164,
@@ -458,7 +467,42 @@ def create_app(
             "category": risk.category,
             "reasons": risk.reasons,
             "scenarios": [m.as_dict() for m in matches],
+            "notified": notified,
         }
+
+    # ---------- US-14: notify trusted contacts ----------
+    def notify_trusted_contacts(sub, communication_id: int, caller: str | None, risk, matches) -> list[dict]:
+        """After a high-risk call, tell every trusted contact: push first, SMS if push fails."""
+        if risk.risk_level != "HIGH":
+            return []
+        contacts = db.trusted_contact_numbers(sub["subscriber_id"])
+        if not contacts:
+            return []
+        alert = RiskAlert(
+            subscriber_name=sub["name"],
+            caller_number=caller,
+            scenario_names=tuple(m.scenario.scenario_name for m in matches),
+            risk_score=risk.risk_score,
+        )
+        deliveries = notify_contacts(contacts, alert, sms_gateway, push_sender)
+        db.save_notifications(communication_id, deliveries, _now())
+        return [{"phoneNumber": d.phone_number, "channel": d.channel.upper(), "delivered": d.ok} for d in deliveries]
+
+    @app.get("/notifications")
+    def list_notifications(limit: int = Query(50, ge=1, le=200), sub=Depends(current_subscriber)):
+        return [
+            {
+                "notificationId": r["notification_id"],
+                "communicationId": r["communication_id"],
+                "callerNumber": r["caller_number"],
+                "contactPhone": r["contact_phone"],
+                "channel": r["channel"],
+                "delivered": bool(r["delivered"]),
+                "detail": r["detail"],
+                "sentTime": r["sent_time"],
+            }
+            for r in db.notifications(sub["subscriber_id"], limit)
+        ]
 
     return app
 
