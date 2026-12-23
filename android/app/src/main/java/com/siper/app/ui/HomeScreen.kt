@@ -10,50 +10,48 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -61,10 +59,34 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.siper.app.data.LinkResult
 import com.siper.app.data.StoredCall
 import com.siper.app.data.StoredMessage
+import com.siper.app.R
+import com.siper.app.ui.theme.OrganicEditorialCard
+import com.siper.app.ui.theme.siperColors
+import com.siper.app.ui.theme.OrganicEditorialShapeTokens
+import com.siper.app.ui.theme.OrganicEditorialSpacing
+import com.siper.app.ui.theme.OrganicRiskLabel
+import com.siper.app.ui.theme.OrganicSecondaryButton
+import com.siper.app.ui.theme.ProtectionSymbol
 import com.siper.app.ui.theme.RiskHigh
 import com.siper.app.ui.theme.RiskLow
-import com.siper.app.ui.theme.riskColor
 import com.siper.app.ui.theme.riskLabel
+import com.siper.app.ui.theme.riskPalette
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextDecoration
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,158 +96,412 @@ fun HomeScreen(
     state: UiState,
     messages: List<StoredMessage>,
     calls: List<StoredCall>,
-    onTestSms: (String) -> Unit,
-    onScanInbox: () -> Unit,
+    onOpenAnalysis: () -> Unit,
+    onOpenCallAnalysis: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenCircle: () -> Unit,
     onPermissionDenied: (String) -> Unit,
     onOpenMessage: (Long?) -> Unit,
-    onContacts: () -> Unit,
+    padding: PaddingValues,
     onSettings: () -> Unit,
-    onLogout: () -> Unit,
-    onDismissMessages: () -> Unit,
 ) {
-    var testText by rememberSaveable { mutableStateOf("") }
-    val context = LocalContext.current
-    val readSms = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) onScanInbox() else onPermissionDenied("SMS okuma")
+    var details by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = details) { details = false }
+    if (!details) {
+        ProtectionHome(padding, onSettings, onOpenAnalysis, onOpenCallAnalysis, onOpenCircle) {
+            details = true
+        }
+        return
     }
-    val openMessage = messages.firstOrNull { it.id == state.openMessageId }
 
-    SiperScaffold("Siper", state, onDismissMessages, onSettings = onSettings) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Text(
-                    "Merhaba ${state.subscriberName}",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
+    SystemBarIcons(darkStatus = !siperColors.dark, darkNavigation = !siperColors.dark)
+    val warningMessages = messages.filter { it.isWarning }.take(3)
+    val warningCalls = calls.filter { it.isWarning }.take(3)
+    val riskCount = messages.count { it.isWarning } + calls.count { it.isWarning }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(siperColors.background).statusBarsPadding()
+            .padding(bottom = padding.calculateBottomPadding()).padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(
+            start = 0.dp,
+            end = 0.dp,
+            top = 0.dp,
+            bottom = OrganicEditorialSpacing.xxxl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { details = false }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Ana ekrana dön")
+                }
+                Text("Koruma durumu", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onOpenHistory) { Text("Geçmiş") }
             }
-            item { ProtectionCard() }
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Bir mesajı kontrol et", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Şüphelendiğiniz bir mesajı yapıştırın ya da telefondaki mesajları taratın.",
-                            style = MaterialTheme.typography.bodySmall,
+            if (state.subscriberName.isNotBlank()) {
+                Text("Merhaba ${state.subscriberName}", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        item { ProtectionCard(onPermissionDenied = onPermissionDenied) }
+        item {
+            OrganicEditorialCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = siperColors.background,
+            ) {
+                Column(
+                    modifier = Modifier.padding(OrganicEditorialSpacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
+                ) {
+                    Text(
+                        text = "Kontrol özeti",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm),
+                    ) {
+                        StatCell(
+                            value = messages.size.toString(),
+                            label = "SMS",
+                            modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
-                            value = testText,
-                            onValueChange = { testText = it },
-                            minLines = 2,
-                            modifier = Modifier.fillMaxWidth(),
+                        StatCell(
+                            value = calls.size.toString(),
+                            label = "Arama",
+                            modifier = Modifier.weight(1f),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { onTestSms(testText); testText = "" },
-                                enabled = !state.loading && testText.isNotBlank(),
-                            ) { Text("Kontrol et") }
-                            OutlinedButton(
-                                onClick = {
-                                    if (granted(context, Manifest.permission.READ_SMS)) onScanInbox()
-                                    else readSms.launch(Manifest.permission.READ_SMS)
-                                },
-                                enabled = !state.loading,
-                            ) { Text("Telefondaki mesajları tara") }
-                        }
-                        Text(
-                            "Gelen kutunuzdaki son 30 mesaj kontrol edilir; daha önce taranan mesajlar atlanır.",
-                            style = MaterialTheme.typography.bodySmall,
+                        StatCell(
+                            value = riskCount.toString(),
+                            label = "Risk",
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onContacts) { Text("Güvenilir kişiler (${state.contacts.size})") }
-                    TextButton(onClick = onLogout) { Text("Çıkış yap") }
-                }
-            }
-            item {
-                Text("Kontrol edilen aramalar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            }
-            if (calls.isEmpty()) {
-                item {
                     Text(
-                        "Henüz arama yok. Rehberinizde kayıtlı olmayan numaralardan gelen aramalar kontrol edilip burada listelenir.",
+                        text = "İstatistikler cihazda kayıtlı gerçek kontrol sonuçlarından oluşur.",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            items(calls.take(5), key = { "call-${it.id}" }) { call -> CallCard(call) }
-            item {
-                Text("Kontrol edilen mesajlar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    text = "Son risk uyarıları",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Gerçek sonuçlar",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (messages.isEmpty()) {
-                item {
+        }
+        if (warningMessages.isEmpty() && warningCalls.isEmpty()) {
+            item {
+                OrganicEditorialCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = siperColors.background,
+                ) {
                     Text(
-                        "Henüz mesaj yok. Gelen SMS'ler otomatik olarak kontrol edilip burada listelenir.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Henüz riskli kontrol sonucu yok. Yeni SMS veya arama kontrolü sonucunda uyarılar burada görünür.",
+                        modifier = Modifier.padding(OrganicEditorialSpacing.xl),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            items(messages, key = { it.id }) { message ->
-                MessageCard(message, onClick = { onOpenMessage(message.id) })
-            }
+        }
+        items(warningMessages, key = { "warning-message-${it.id}" }) { message ->
+            MessageCard(message, onClick = { onOpenMessage(message.id) })
+        }
+        items(warningCalls.take(3), key = { "warning-call-${it.id}" }) { call ->
+            CallCard(call)
         }
     }
 
-    if (openMessage != null) {
-        MessageDialog(openMessage, onDismiss = { onOpenMessage(null) })
+}
+
+@Composable
+private fun ProtectionHome(
+    padding: PaddingValues,
+    onSettings: () -> Unit,
+    onMessage: () -> Unit,
+    onCall: () -> Unit,
+    onCircle: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    SystemBarIcons(darkStatus = false, darkNavigation = !siperColors.dark)
+    val colors = siperColors
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(colors.background).padding(bottom = padding.calculateBottomPadding()),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val width = maxWidth.coerceAtMost(560.dp)
+        val margin = width * .052f
+        val photoHeight = width * 1.25f
+        val headerSize = (width.value * .123f).sp
+        val stacked = LocalDensity.current.fontScale > 1.45f
+        Box(Modifier.width(width).verticalScroll(rememberScrollState())) {
+            Image(
+                painterResource(colors.hero), null,
+                Modifier.fillMaxWidth().height(photoHeight).drawWithContent {
+                    drawContent()
+                    drawRect(Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = .49f), .28f to Color.Transparent,
+                        .74f to Color.Transparent, .88f to colors.background, 1f to colors.background,
+                    ))
+                },
+                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+            )
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding()
+                    .padding(top = 10.dp, start = width * .064f, end = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SiperSignature(width * .36f, horizontal = true)
+                Spacer(Modifier.weight(1f))
+                SettingsAction(onSettings)
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = margin)
+                    .padding(top = width * 1.045f, bottom = 12.dp),
+            ) {
+                Text(
+                    "Birlikte daha\ngüvendeyiz.",
+                    fontFamily = EditorialSerif, fontSize = headerSize, lineHeight = headerSize * .91f,
+                    color = colors.text, letterSpacing = (-.6).sp,
+                    modifier = Modifier.padding(start = 4.dp).semantics { heading() },
+                )
+                Spacer(Modifier.height(width * .055f))
+                if (stacked) {
+                    GlassActionButton("Mesaj analizi", R.drawable.line_message, onMessage, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                    GlassActionButton("Arama analizi", R.drawable.line_call, onCall, Modifier.fillMaxWidth())
+                } else {
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(width * .032f)) {
+                        GlassActionButton("Mesaj\nanalizi", R.drawable.line_message, onMessage, Modifier.weight(1f))
+                        GlassActionButton("Arama\nanalizi", R.drawable.line_call, onCall, Modifier.weight(1f))
+                    }
+                }
+                Spacer(Modifier.height(width * .034f))
+                val shape = RoundedCornerShape(20.dp)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+                        .background(colors.surface.copy(alpha = .55f))
+                        .border(1.dp, colors.metal, shape)
+                        .clickable(role = Role.Button, onClick = onDetails)
+                        .padding(start = 18.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Koruma durumunu görüntüle", Modifier.weight(1f), color = colors.text,
+                        fontSize = (width.value * .042f).coerceIn(15f, 21f).sp)
+                    Icon(painterResource(R.drawable.line_next), null, tint = colors.text)
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onCircle).padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(painterResource(R.drawable.line_people), null, Modifier.size(28.dp), tint = colors.text)
+                    Text("Siper Çemberi", color = colors.text, fontSize = 19.sp, textDecoration = TextDecoration.Underline)
+                }
+            }
+        }
     }
 }
 
-/** Shows which permissions Siper still needs and lets the user grant them. */
 @Composable
-private fun ProtectionCard() {
+private fun GlassActionButton(title: String, icon: Int, onClick: () -> Unit, modifier: Modifier) {
+    val colors = siperColors
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier.shadow(4.dp, shape).clip(shape)
+            .background(Brush.linearGradient(
+                if (colors.dark) listOf(colors.metal, colors.surface, colors.background)
+                else listOf(Color.White, colors.glass, colors.surface)
+            ))
+            .border(1.dp, Brush.linearGradient(listOf(colors.glass, colors.metal, colors.glass)), shape)
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Image(
+            painterResource(R.drawable.glass_tile), null,
+            Modifier.matchParentSize().graphicsLayer { scaleY = if (icon == R.drawable.line_call) -1f else 1f },
+            colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
+            alpha = if (colors.dark) .30f else .11f,
+            contentScale = ContentScale.FillBounds,
+        )
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(32.dp), tint = colors.text)
+            Spacer(Modifier.height(5.dp))
+            Text(title, fontFamily = EditorialSerif, fontSize = 25.sp, lineHeight = 24.sp, color = colors.text)
+        }
+    }
+}
+
+@Composable
+private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
+    val animatedValue by animateIntAsState(
+        targetValue = value.toIntOrNull() ?: 0,
+        animationSpec = tween(durationMillis = 450),
+        label = "statCounter",
+    )
+    OrganicEditorialCard(
+        modifier = modifier,
+        containerColor = siperColors.surface,
+    ) {
+        Column(
+            modifier = Modifier.padding(OrganicEditorialSpacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.xs),
+        ) {
+            Text(
+                text = animatedValue.toString(),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProtectionCard(onPermissionDenied: (String) -> Unit) {
+    if (LocalInspectionMode.current) {
+        PreviewProtectionCard()
+    } else {
+        LiveProtectionCard(onPermissionDenied)
+    }
+}
+
+@Composable
+private fun PreviewProtectionCard() {
+    OrganicEditorialCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = siperColors.glass.copy(alpha = 0.22f),
+    ) {
+        Column(
+            modifier = Modifier.padding(OrganicEditorialSpacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
+        ) {
+            ProtectionSymbol(size = 180.dp)
+            Text(
+                text = "Koruma durumu",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            StatusRow("SMS kontrolü", false)
+            StatusRow("Uyarı bildirimleri", false)
+            StatusRow("Arama kontrolü", false)
+        }
+    }
+}
+
+@Composable
+private fun LiveProtectionCard(onPermissionDenied: (String) -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh++ }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh++
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }
-    val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+    val permissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        refresh++
+        if (result.any { !it.value }) onPermissionDenied("SMS veya bildirim")
+    }
+    val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refresh++
+    }
 
-    // The statuses are read again whenever `refresh` changes (screen resumed or a request returned).
     val roleManager = remember { context.getSystemService(RoleManager::class.java) }
-    val smsOk = remember(refresh) { granted(context, Manifest.permission.RECEIVE_SMS) }
-    val notificationsOk = remember(refresh) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
-    val callAvailable = remember { roleManager?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true }
-    val callOk = remember(refresh) { callAvailable && roleManager!!.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) }
+    val smsOk = remember(refresh) {
+        granted(context, Manifest.permission.RECEIVE_SMS)
+    }
+    val notificationsOk = remember(refresh) {
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    val callAvailable = remember {
+        roleManager?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true
+    }
+    val callOk = remember(refresh) {
+        callAvailable && roleManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+    }
     val allOk = smsOk && notificationsOk && callOk
 
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (allOk) RiskLow.copy(alpha = 0.12f) else RiskHigh.copy(alpha = 0.08f)
-        ),
+    OrganicEditorialCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = if (allOk) {
+            siperColors.metal.copy(alpha = 0.24f)
+        } else {
+            siperColors.glass.copy(alpha = 0.22f)
+        },
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.padding(OrganicEditorialSpacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
+        ) {
+            ProtectionSymbol(size = 180.dp)
             Text(
-                if (allOk) "Koruma açık" else "Koruma tam değil",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                text = if (allOk) "Koruma açık" else "Koruma tam değil",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = if (allOk) {
+                    "SMS, bildirim ve arama kontrolü cihazda aktif."
+                } else {
+                    "Gerekli izinleri tamamladığınızda koruma katmanları aktif olur."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             StatusRow("SMS kontrolü", smsOk)
             StatusRow("Uyarı bildirimleri", notificationsOk)
-            StatusRow(if (callAvailable) "Arama kontrolü" else "Arama kontrolü (bu cihazda yok)", callOk)
+            StatusRow(
+                label = if (callAvailable) "Arama kontrolü" else "Arama kontrolü (bu cihazda yok)",
+                ok = callOk,
+            )
             if (!smsOk || !notificationsOk) {
-                OutlinedButton(onClick = {
-                    val wanted = mutableListOf(Manifest.permission.RECEIVE_SMS)
-                    if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
-                    permissions.launch(wanted.toTypedArray())
-                }) { Text("SMS ve bildirim izni ver") }
+                OrganicSecondaryButton(
+                    text = "SMS ve bildirim izni ver",
+                    onClick = {
+                        val wanted = mutableListOf(Manifest.permission.RECEIVE_SMS)
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            wanted += Manifest.permission.POST_NOTIFICATIONS
+                        }
+                        permissions.launch(wanted.toTypedArray())
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             if (callAvailable && !callOk) {
-                OutlinedButton(onClick = {
-                    role.launch(roleManager!!.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
-                }) { Text("Siper'i arama kontrol uygulaması yap") }
+                OrganicSecondaryButton(
+                    text = "Siper'i arama kontrol uygulaması yap",
+                    onClick = {
+                        role.launch(roleManager!!.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -233,50 +509,74 @@ private fun ProtectionCard() {
 
 @Composable
 private fun StatusRow(label: String, ok: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(
-            if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-            contentDescription = if (ok) "açık" else "kapalı",
+            imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+            contentDescription = if (ok) "Açık" else "Kapalı",
             tint = if (ok) RiskLow else RiskHigh,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(22.dp),
         )
-        Spacer(Modifier.width(8.dp))
-        Text(label)
+        Spacer(Modifier.width(OrganicEditorialSpacing.md))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
-private fun granted(context: Context, permission: String) =
+internal fun granted(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 private val dateFormat = SimpleDateFormat("d MMM HH:mm", Locale("tr"))
 
 @Composable
-private fun MessageCard(message: StoredMessage, onClick: () -> Unit) {
-    val color = riskColor(message.riskLevel)
-    Card(
-        Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (message.isWarning) color.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface
-        ),
+internal fun MessageCard(message: StoredMessage, onClick: () -> Unit) {
+    val palette = riskPalette(message.riskLevel)
+    OrganicEditorialCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick, role = Role.Button)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${riskLabel(message.riskLevel)}, ${message.sender} mesajı"
+            },
+        containerColor = if (message.isWarning) palette.container else siperColors.background,
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier.padding(OrganicEditorialSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RiskBadge(message)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(OrganicEditorialSpacing.sm))
                 Text(
-                    message.sender,
+                    text = message.sender,
+                    color = if (message.isWarning) palette.onContainer else siperColors.text,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(dateFormat.format(Date(message.receivedAt)), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = dateFormat.format(Date(message.receivedAt)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (message.isWarning) palette.onContainer else siperColors.muted,
+                )
             }
-            Text(message.content, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = message.content,
+                color = if (message.isWarning) palette.onContainer else siperColors.text,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+            )
             if (message.isWarning) {
                 Text(
-                    message.reasons.firstOrNull().orEmpty(),
-                    color = color,
+                    text = message.reasons.firstOrNull().orEmpty(),
+                    color = palette.accent,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -285,39 +585,37 @@ private fun MessageCard(message: StoredMessage, onClick: () -> Unit) {
     }
 }
 
-/** One checked incoming call (US-07). */
 @Composable
-private fun CallCard(call: StoredCall) {
-    val color = riskColor(call.riskLevel)
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (call.isWarning) color.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface
-        ),
+internal fun CallCard(call: StoredCall) {
+    val palette = riskPalette(call.riskLevel)
+    OrganicEditorialCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = if (call.isWarning) palette.container else siperColors.background,
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier.padding(OrganicEditorialSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = color, shape = CircleShape) {
-                    Text(
-                        riskLabel(call.riskLevel),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
+                OrganicRiskLabel(call.riskLevel)
+                Spacer(Modifier.width(OrganicEditorialSpacing.sm))
                 Text(
-                    "📞 " + call.number.ifBlank { "Gizli numara" },
+                    text = call.number.ifBlank { "Gizli numara" },
+                    color = if (call.isWarning) palette.onContainer else siperColors.text,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(dateFormat.format(Date(call.receivedAt)), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = dateFormat.format(Date(call.receivedAt)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (call.isWarning) palette.onContainer else siperColors.muted,
+                )
             }
             Text(
-                call.reasons.joinToString(" "),
-                color = if (call.isWarning) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                text = call.reasons.joinToString(" "),
+                color = if (call.isWarning) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -326,24 +624,28 @@ private fun CallCard(call: StoredCall) {
 
 @Composable
 private fun RiskBadge(message: StoredMessage) {
-    // Adverts are not dangerous but are not "safe-looking" personal messages either.
-    val color = if (message.isAdvert) AdvertColor else riskColor(message.riskLevel)
-    val label = if (message.isAdvert) "Reklam" else riskLabel(message.riskLevel)
-    Surface(color = color, shape = CircleShape) {
-        Text(
-            label,
-            color = Color.White,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-        )
+    if (message.isAdvert) {
+        Surface(
+            shape = OrganicEditorialShapeTokens.pill,
+            color = siperColors.surface,
+        ) {
+            Text(
+                text = "Reklam",
+                color = siperColors.text,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(
+                    horizontal = OrganicEditorialSpacing.md,
+                    vertical = OrganicEditorialSpacing.sm,
+                ),
+            )
+        }
+    } else {
+        OrganicRiskLabel(message.riskLevel)
     }
 }
 
-private val AdvertColor = Color(0xFF5C6B8A)
-
-/** Message details with every reason; links ask for confirmation before they open (US-06). */
 @Composable
-private fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
+internal fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var pendingLink by remember { mutableStateOf<LinkResult?>(null) }
 
@@ -352,22 +654,27 @@ private fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RiskBadge(message)
-                Spacer(Modifier.width(8.dp))
-                Text("Risk puanı ${message.riskScore}", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.width(OrganicEditorialSpacing.sm))
+                Text(
+                    text = "Risk puanı ${message.riskScore}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm)) {
                 Text("Gönderen: ${message.sender}", style = MaterialTheme.typography.labelLarge)
                 Text(message.content, style = MaterialTheme.typography.bodyMedium)
                 HorizontalDivider()
-                message.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                message.reasons.forEach {
+                    Text("• $it", style = MaterialTheme.typography.bodySmall)
+                }
                 if (message.links.isNotEmpty()) {
                     HorizontalDivider()
                     Text("Bağlantılar", style = MaterialTheme.typography.labelLarge)
                     message.links.forEach { link ->
                         Text(
-                            link.url,
+                            text = link.url,
                             color = if (link.isDangerous) RiskHigh else MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.clickable { pendingLink = link },
@@ -376,21 +683,33 @@ private fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Kapat") }
+        },
     )
 
     pendingLink?.let { link ->
         AlertDialog(
             onDismissRequest = { pendingLink = null },
-            icon = { Icon(Icons.Filled.Warning, contentDescription = null, tint = if (link.isDangerous) RiskHigh else Color.Gray) },
-            title = { Text(if (link.isDangerous) "Bu bağlantı tehlikeli olabilir" else "Bağlantıyı açmak üzeresiniz") },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = if (link.isDangerous) RiskHigh else Color.Gray,
+                )
+            },
+            title = {
+                Text(if (link.isDangerous) "Bu bağlantı tehlikeli olabilir" else "Bağlantıyı açmak üzeresiniz")
+            },
             text = {
                 Text(
                     "${link.host}\n\n${link.reason}" +
                         if (link.isDangerous) "\n\nBu sayfaya şifre, kart veya kimlik bilgisi girmeyin." else ""
                 )
             },
-            confirmButton = { TextButton(onClick = { pendingLink = null }) { Text("Açma") } },
+            confirmButton = {
+                TextButton(onClick = { pendingLink = null }) { Text("Açma") }
+            },
             dismissButton = {
                 TextButton(onClick = {
                     pendingLink = null
