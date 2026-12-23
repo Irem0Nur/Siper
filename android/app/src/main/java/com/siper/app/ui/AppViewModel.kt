@@ -36,6 +36,7 @@ data class UiState(
     val setupComplete: Boolean = false,
     val serverUrl: String = "",
     val openMessageId: Long? = null,
+    val pendingNotificationId: String? = null,
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -164,6 +165,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openMessage(id: Long?) = _state.update { it.copy(openMessageId = id) }
+
+    fun openNotificationId(id: String?) {
+        if (!repository.isLoggedIn) return
+        _state.update { it.copy(pendingNotificationId = id?.takeIf { it.isNotBlank() }) }
+    }
 
     /** Scans the SMS already in the phone's inbox (the screen asks for READ_SMS first). */
     fun scanInbox() = launchTask {

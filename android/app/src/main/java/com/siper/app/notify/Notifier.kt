@@ -17,7 +17,9 @@ import com.siper.app.ui.MainActivity
 object Notifier {
     private const val SMS_CHANNEL = "sms_alerts"
     private const val CALL_CHANNEL = "call_alerts"
+    const val SECURITY_CHANNEL = "siper_security_alerts"
     const val EXTRA_MESSAGE_ID = "message_id"
+    const val EXTRA_NOTIFICATION_ID = "notification_id"
     private const val WARNING_COLOR = 0xFFB3261E.toInt()
 
     fun createChannels(context: Context) {
@@ -28,6 +30,42 @@ object Notifier {
         manager.createNotificationChannel(
             NotificationChannel(CALL_CHANNEL, "Şüpheli arama uyarıları", NotificationManager.IMPORTANCE_HIGH)
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                SECURITY_CHANNEL,
+                "Siper Güvenlik Uyarıları",
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+        )
+    }
+
+    fun showSecurityPush(context: Context, notificationId: String?) {
+        val key = notificationId?.takeIf { it.isNotBlank() }
+            ?: "security-${System.currentTimeMillis()}"
+        val open = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_NOTIFICATION_ID, key)
+        val pending = PendingIntent.getActivity(
+            context,
+            key.hashCode(),
+            open,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = NotificationCompat.Builder(context, SECURITY_CHANNEL)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentTitle("Siper Güvenlik Uyarısı")
+            .setContentText("Güvenlik uyarınız var. Ayrıntıları Siper üzerinden inceleyebilirsiniz.")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText("Güvenlik uyarınız var. Ayrıntıları Siper üzerinden inceleyebilirsiniz.")
+            )
+            .setContentIntent(pending)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        notify(context, key.hashCode(), builder)
     }
 
     fun showSmsWarning(context: Context, message: StoredMessage) {

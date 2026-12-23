@@ -40,6 +40,14 @@ class ApiClient(private val store: LocalStore) {
 
     suspend fun completeSetup(): Subscriber = Subscriber.fromJson(JSONObject(call("POST", "/setup/complete")))
 
+    suspend fun registerDevice(registration: DeviceRegistration) {
+        call("POST", "/devices", registration.toJson())
+    }
+
+    suspend fun deleteDevice(deviceId: String) {
+        call("DELETE", "/devices/$deviceId")
+    }
+
     /** Short timeouts: this runs inside the SMS receiver, which has about 10 seconds. */
     suspend fun analyzeSms(sender: String, content: String): JSONObject {
         val body = JSONObject().put("sender", sender.take(64)).put("content", content.take(5000))

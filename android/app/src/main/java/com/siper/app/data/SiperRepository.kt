@@ -54,6 +54,19 @@ class SiperRepository(val store: LocalStore) {
         _calls.value = emptyList()
     }
 
+    suspend fun registerDeviceIfEnabled() {
+        if (!DEVICE_REGISTRATION_ENABLED) return
+        val token = store.token ?: return
+        val fcmToken = store.fcmToken ?: return
+        if (token.isBlank() || fcmToken.isBlank()) return
+        api.registerDevice(DeviceRegistration(store.deviceId, fcmToken))
+    }
+
+    suspend fun deleteDeviceIfEnabled() {
+        if (!DEVICE_REGISTRATION_ENABLED) return
+        api.deleteDevice(store.deviceId)
+    }
+
     // ---------- US-02 ----------
     suspend fun contacts(): List<TrustedContact> = api.contacts()
 
@@ -187,5 +200,6 @@ class SiperRepository(val store: LocalStore) {
 
     private companion object {
         const val DUPLICATE_WINDOW_MS = 10 * 60 * 1000L
+        const val DEVICE_REGISTRATION_ENABLED = false
     }
 }
