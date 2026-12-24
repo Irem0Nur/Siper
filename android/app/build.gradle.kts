@@ -1,7 +1,13 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {
@@ -18,7 +24,19 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "SERVER_URL", "\"http://10.0.2.2:8000\"")
+        }
         release {
+            val endpoint = providers.gradleProperty("SIPER_RELEASE_SERVER_URL").orNull.orEmpty().trim().trimEnd('/')
+            if (endpoint.isNotEmpty()) {
+                val uri = URI(endpoint)
+                require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
+                    uri.userInfo == null && uri.query == null && uri.fragment == null) {
+                    "SIPER_RELEASE_SERVER_URL must be an HTTPS base URL"
+                }
+            }
+            buildConfigField("String", "SERVER_URL", "\"$endpoint\"")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -31,6 +49,7 @@ android {
         jvmTarget = "17"
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
     testOptions {
@@ -52,6 +71,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,18 +12,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,8 +33,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.siper.app.data.PhoneNumbers
 import com.siper.app.data.TrustedContact
+import com.siper.app.ui.theme.OrganicEditorialCard
+import com.siper.app.ui.theme.siperColors
+import com.siper.app.ui.theme.OrganicEditorialSpacing
+import com.siper.app.ui.theme.OrganicEditorialEnter
+import com.siper.app.ui.theme.OrganicPrimaryButton
+import com.siper.app.ui.theme.OrganicSecondaryButton
+import com.siper.app.ui.theme.OrganicTextField
+import com.siper.app.ui.theme.SiperCircleNetwork
 
-/** US-02: register one to three trusted contacts. */
 @Composable
 fun ContactsScreen(
     state: UiState,
@@ -47,88 +50,168 @@ fun ContactsScreen(
     onComplete: () -> Unit,
     onBack: (() -> Unit)?,
     onDismissMessages: () -> Unit,
+    onRetry: () -> Unit = {},
+) {
+    SiperScaffold("Güvenilir kişiler", state, onDismissMessages, onBack = onBack) { padding ->
+        ContactsContent(
+            onRetry = onRetry,
+            state = state,
+            onAdd = onAdd,
+            onDelete = onDelete,
+            onComplete = onComplete,
+            showCompleteButton = !state.setupComplete,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        )
+    }
+}
+
+@Composable
+fun ContactsContent(
+    state: UiState,
+    onAdd: (name: String, phone: String, relationship: String) -> Unit,
+    onDelete: (TrustedContact) -> Unit,
+    onComplete: () -> Unit,
+    showCompleteButton: Boolean,
+    modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {},
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var relationship by rememberSaveable { mutableStateOf(TrustedContact.RELATIONSHIPS.first()) }
     var menuOpen by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<TrustedContact?>(null) }
+    deleting?.let { person ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Kişiyi kaldır") },
+            text = { Text("${person.name} artık güvenlik uyarılarını almayacak.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                deleting = null
+                onDelete(person)
+            }) { Text("Kaldır") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { deleting = null }) { Text("Vazgeç") } }
+        )
+    }
     val full = state.contacts.size >= 3
 
-    SiperScaffold("Güvenilir kişiler", state, onDismissMessages, onBack = onBack) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).padding(20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                "Yüksek riskli bir arama aldığınızda bu kişilere haber verilecek. " +
-                    "En az 1, en fazla 3 kişi ekleyin.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text("${state.contacts.size} / 3 kişi", style = MaterialTheme.typography.labelLarge)
-
-            state.contacts.forEach { contact ->
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Person, contentDescription = null)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+    Column(
+        modifier = modifier
+            .padding(horizontal = OrganicEditorialSpacing.xl)
+            .imePadding().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
+    ) {
+        Studio("Siper Çemberi",6,state.contacts.map { it.name })
+        if (state.contactsStatus != ListStatus.READY) {
+            ListNotice(state.contactsStatus, onRetry)
+            return@Column
+        }
+        Text("Güvenilen kişiler (${state.contacts.size}/3)",fontWeight=FontWeight.Bold)
+        state.contacts.forEach { contact ->
+            OrganicEditorialEnter(visible = true) {
+                OrganicEditorialCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = siperColors.background,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(OrganicEditorialSpacing.lg),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f).padding(start = OrganicEditorialSpacing.md),
+                        ) {
                             Text(contact.name, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "${contact.relationship} · ${PhoneNumbers.pretty(contact.phoneNumber)}",
+                                text = "${contact.relationship} · ••• ••• ${contact.phoneNumber.takeLast(4)}",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { onDelete(contact) }, enabled = !state.loading) {
-                            Icon(Icons.Filled.Delete, contentDescription = "${contact.name} kişisini sil")
+                        IconButton(
+                            onClick = { deleting = contact },
+                            enabled = !state.loading,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "${contact.name} kişisini sil",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
             }
+        }
 
-            if (!full) {
-                Text("Yeni kişi ekle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it }, label = { Text("Ad soyad") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = phone, onValueChange = { phone = it }, label = { Text("Telefon numarası") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
-                Box {
-                    OutlinedButton(onClick = { menuOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Yakınlık: $relationship", modifier = Modifier.weight(1f))
-                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        TrustedContact.RELATIONSHIPS.forEach { option ->
-                            DropdownMenuItem(text = { Text(option) }, onClick = { relationship = option; menuOpen = false })
-                        }
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        onAdd(name, phone, relationship)
-                        name = ""; phone = ""
-                    },
-                    enabled = !state.loading && name.isNotBlank() && phone.isNotBlank(),
+        if (!full) {
+            Text(
+                text = "Yeni kişi ekle",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            OrganicTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = "Ad soyad",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OrganicTextField(
+                value = phone,
+                onValueChange = { phone = it },
+                label = "Telefon numarası",
+                placeholder = "05xx xxx xx xx",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box {
+                OrganicSecondaryButton(
+                    text = "Yakınlık: $relationship",
+                    onClick = { menuOpen = true },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Kişiyi ekle") }
-            }
-
-            if (!state.setupComplete) {
-                Button(
-                    onClick = onComplete,
-                    enabled = !state.loading && state.contacts.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                ) { Text("Kurulumu tamamla") }
-                if (state.contacts.isEmpty()) {
-                    Text(
-                        "Kurulumu tamamlamak için en az bir kişi eklemelisiniz.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                )
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                ) {
+                    TrustedContact.RELATIONSHIPS.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option) },
+                            onClick = {
+                                relationship = option
+                                menuOpen = false
+                            },
+                        )
+                    }
                 }
+            }
+            OrganicPrimaryButton(
+                text = "Kişiyi ekle",
+                onClick = {
+                    onAdd(name, phone, relationship)
+                    name = ""
+                    phone = ""
+                },
+                enabled = !state.loading && name.isNotBlank() && phone.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (showCompleteButton) {
+            OrganicPrimaryButton(
+                text = "Kurulumu tamamla",
+                onClick = onComplete,
+                enabled = !state.loading && state.contacts.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (state.contacts.isEmpty()) {
+                Text(
+                    text = "Kurulumu tamamlamak için en az bir kişi eklemelisiniz.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
