@@ -78,6 +78,52 @@ IP address in ⚙ (on Windows run `ipconfig` and use the IPv4 address, for examp
 
 The app's screens are in Turkish because Siper is built for Turkcell customers.
 
+### Connecting a real phone over USB (recommended)
+
+This is the setup we used for the Sprint 2 phone tests. USB is more reliable than Wi-Fi: it needs no
+LAN IP address and no firewall rule.
+
+1. **Start exactly one server**, in its own terminal, and leave that window alone:
+   ```bash
+   cd backend
+   .venv\Scripts\python -m uvicorn siper.main:app --host 127.0.0.1 --port 8000
+   ```
+   Bind to loopback for USB testing; do not expose the development server or its test verification
+   codes to the LAN or internet. Check from a *second* terminal: `curl.exe http://127.0.0.1:8000/health`
+   must return `"status":"ok"`.
+2. **Turn on USB debugging** on the phone (Settings → About phone → tap *Build number* 7 times →
+   Developer options → USB debugging) and connect the cable. Accept the "Allow USB debugging?" prompt.
+3. **Forward the port** in the second terminal (Android Studio's *Terminal* tab has `adb`):
+   ```bash
+   adb -d reverse tcp:8000 tcp:8000
+   adb -d reverse --list        # must show: tcp:8000 tcp:8000
+   ```
+   `-d` means "the USB device". Without it, adb stops with *more than one device/emulator* when the same
+   phone is also connected over wireless debugging.
+4. **Set the address in the app:** ⚙ (top right) → `http://127.0.0.1:8000` → Kaydet (Save).
+5. **Check on the phone:** open `http://127.0.0.1:8000/health` in Chrome. If the page opens, Siper can reach
+   the server too.
+
+**If the app says "Sunucuya ulaşılamadı" (server not reachable):**
+
+| What you see | Cause | Fix |
+|---|---|---|
+| `curl` on the computer also fails | The server is not running (it was stopped, or a command was typed into its window) | Start it again as in step 1, in a window of its own |
+| `curl` works, the phone does not | The cable was unplugged, so the port forward is gone | Run `adb -d reverse tcp:8000 tcp:8000` again |
+| Some screens work, others behave like Sprint 1 | An old copy of the project is also running on port 8000 | Stop every other `uvicorn` window (Ctrl+C) so only one server is left |
+| The address is `http://10.0.2.2:8000` again | "Clear data" in the phone's app settings also resets the server address | Set `http://127.0.0.1:8000` again in ⚙ |
+| The first recording upload times out | The server is downloading the Whisper model (about 460 MB) | Wait until the server window shows `200 OK`, then upload again; later uploads take seconds |
+
+Two more things we learned on the phone:
+
+- **Chat (RCS) messages do not reach Siper.** Android lets other apps read only real SMS. To test with a
+  friend's message, ask them to send it with their mobile data and Wi-Fi off, or to turn off chat
+  features, so it arrives as SMS.
+- **Siper scans each message once.** To rescan the inbox after a rule change, first sign out in Siper
+  while the backend is reachable so the registered Firebase device can be removed. Only after sign-out
+  succeeds, clear the app's data (Settings → Apps → Siper → Storage → Clear data), set the server
+  address again and sign in.
+
 ## 3. Demo scenario (for the sprint review)
 
 1. **Subscribe (US-01):** enter `0532 111 22 33` as the number and your name. In development mode the
