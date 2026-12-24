@@ -41,25 +41,31 @@ fun TrustedNumbersScreen(
     onDelete: (TrustedNumber) -> Unit,
     onBack: () -> Unit,
     onDismissMessages: () -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     var phone by rememberSaveable { mutableStateOf("") }
     var label by rememberSaveable { mutableStateOf("") }
 
-    SiperScaffold("Güvenilir numaralar", state, onDismissMessages, onBack = onBack) { padding ->
+    SiperScaffold("Siper", state, onDismissMessages, onBack = onBack) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Studio("Güvenilir numaralar",7)
             Text(
                 "Bu numaralardan gelen SMS ve aramalar her zaman düşük riskli sayılır; " +
                     "örneğin ailenizin ya da bankanızın numarası. Güvenilir kişileriniz zaten bu listeye dahildir.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (state.trustedNumbers.isEmpty() && !state.loading) {
-                Text("Henüz güvenilir numara eklemediniz.", style = MaterialTheme.typography.bodySmall)
+            if (state.numbersStatus != ListStatus.READY) {
+                ListNotice(state.numbersStatus, onRetry)
+                return@Column
+            }
+            if (state.trustedNumbers.isEmpty()) {
+                Frost { Text("Henüz güvenilir numara eklemediniz.", style = MaterialTheme.typography.bodyLarge) }
             }
             state.trustedNumbers.forEach { number ->
-                Card(Modifier.fillMaxWidth()) {
+                Frost() {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = RiskLow)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -73,15 +79,16 @@ fun TrustedNumbersScreen(
                 }
             }
 
+            Frost {
             Text("Numara ekle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             OutlinedTextField(
                 value = phone, onValueChange = { phone = it }, label = { Text("Telefon numarası") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = label, onValueChange = { label = it }, label = { Text("Kimin numarası? (ör. Bankam)") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
             OutlinedButton(
                 onClick = {
@@ -91,6 +98,7 @@ fun TrustedNumbersScreen(
                 enabled = !state.loading && phone.isNotBlank() && label.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Güvenilir numara olarak ekle") }
+            }
         }
     }
 }

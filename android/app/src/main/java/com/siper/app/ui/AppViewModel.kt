@@ -8,6 +8,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.siper.app.SiperApp
 import com.siper.app.data.ApiException
+import com.siper.app.data.NotificationDetails
+import com.siper.app.notify.FirebaseBootstrap
+import com.siper.app.data.StorageFailure
+import com.siper.app.data.httpError
+import kotlinx.coroutines.cancelChildren
 import com.siper.app.data.PhoneNumbers
 import com.siper.app.data.StoredCall
 import com.siper.app.data.StoredMessage
@@ -25,19 +30,27 @@ import kotlinx.coroutines.launch
 
 enum class Screen { PHONE, CODE, CONTACTS, HOME, TRUSTED }
 
+enum class ListStatus { LOADING, READY, FAILED }
+
 data class UiState(
     val screen: Screen,
+    val contactsStatus: ListStatus = ListStatus.READY,
+    val numbersStatus: ListStatus = ListStatus.READY,
+
     val loading: Boolean = false,
     val error: String? = null,
     val info: String? = null,
     val phone: String = "",
     val name: String = "",
-    val devCode: String? = null,
+    val verificationHint: String? = null,
     val contacts: List<TrustedContact> = emptyList(),
     val subscriberName: String = "",
     val setupComplete: Boolean = false,
     val serverUrl: String = "",
     val openMessageId: Long? = null,
+    val pendingNotificationId: String? = null,
+    val notificationDetails: NotificationDetails? = null,
+    val notificationError: String? = null,
     val openCallId: Long? = null,
     val trustedNumbers: List<TrustedNumber> = emptyList(),
     /** A recording the user picked or shared, waiting for the caller number (US-08). */
@@ -61,29 +74,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 else -> Screen.HOME
             },
             subscriberName = store.subscriberName,
+            phone = store.phoneNumber,
             setupComplete = store.setupComplete,
             serverUrl = store.serverUrl,
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private val requests = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[Job])
+
     init {
+        val initial = repository.expiration.value
+        viewModelScope.launch {
+            repository.expiration.collect { if (it != initial) resetSession(httpError(401)) }
+        }
         if (repository.isLoggedIn) loadContacts()
     }
 
     private fun launchTask(block: suspend () -> Unit) {
-        viewModelScope.launch {
+        viewModelScope.launch(requests) {
             _state.update { it.copy(loading = true, error = null, info = null) }
             try {
                 block()
             } catch (e: ApiException) {
-                if (e.code == 401) {
-                    repository.logout()
-                    _state.update { it.copy(screen = Screen.PHONE) }
-                }
                 _state.update { it.copy(error = e.message) }
-            } catch (e: org.json.JSONException) {
-                _state.update { it.copy(error = "Sunucudan beklenmeyen yanıt geldi. Sunucu adresini kontrol edin.") }
+            } catch (e: StorageFailure) {
+                _state.update { it.copy(error = e.message) }
+            } catch (_: org.json.JSONException) {
+                _state.update { it.copy(error = "Sunucudan beklenmeyen yanıt geldi.") }
             } finally {
                 _state.update { it.copy(loading = false, busyText = null) }
             }
@@ -100,9 +118,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         launchTask {
+            if (store.unavailable) throw StorageFailure()
             val e164: String = phone!!
-            val devCode = repository.requestCode(e164)
-            _state.update { it.copy(screen = Screen.CODE, phone = e164, name = name.trim(), devCode = devCode) }
+            val verificationHint = repository.requestCode(e164)
+            _state.update { it.copy(screen = Screen.CODE, phone = e164, name = name.trim(), verificationHint = verificationHint) }
         }
     }
 
@@ -114,19 +133,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 screen = if (subscriber.setupComplete) Screen.HOME else Screen.CONTACTS,
                 subscriberName = subscriber.name,
                 setupComplete = subscriber.setupComplete,
-                devCode = null,
+                verificationHint = null,
             )
         }
-        val contacts = repository.contacts()
-        _state.update { it.copy(contacts = contacts) }
+        syncDevice()
+        refreshContacts()
     }
 
-    fun backToPhone() = _state.update { it.copy(screen = Screen.PHONE, devCode = null) }
+    fun syncDevice() = FirebaseBootstrap.refreshToken(repository)
+
+    fun backToPhone() = _state.update { it.copy(screen = Screen.PHONE, verificationHint = null) }
 
     // ---------- US-02 ----------
+    private suspend fun refreshContacts(info: String? = null) {
+        _state.update { it.copy(contactsStatus = ListStatus.LOADING) }
+        try {
+            val contacts = repository.contacts()
+            _state.update { it.copy(contacts = contacts, contactsStatus = ListStatus.READY, info = info) }
+        } catch (e: Exception) {
+            if (e !is CancellationException) _state.update { it.copy(contactsStatus = ListStatus.FAILED) }
+            throw e
+        }
+    }
+
+    private suspend fun refreshTrustedNumbers(info: String? = null) {
+        _state.update { it.copy(numbersStatus = ListStatus.LOADING) }
+        try {
+            val numbers = repository.trustedNumbers()
+            _state.update { it.copy(trustedNumbers = numbers, numbersStatus = ListStatus.READY, info = info) }
+        } catch (e: Exception) {
+            if (e !is CancellationException) _state.update { it.copy(numbersStatus = ListStatus.FAILED) }
+            throw e
+        }
+    }
+
     fun loadContacts() = launchTask {
-        val contacts = repository.contacts()
-        _state.update { it.copy(contacts = contacts) }
+        refreshContacts()
     }
 
     fun addContact(name: String, phoneInput: String, relationship: String) {
@@ -137,16 +179,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.value.contacts.size >= 3 -> _state.update { it.copy(error = "En fazla 3 güvenilir kişi ekleyebilirsiniz.") }
             else -> launchTask {
                 repository.addContact(name.trim(), phone!!, relationship)
-                val contacts = repository.contacts()
-                _state.update { it.copy(contacts = contacts, info = "${name.trim()} eklendi.") }
+                refreshContacts(info = "${name.trim()} eklendi.")
             }
         }
     }
 
     fun deleteContact(contact: TrustedContact) = launchTask {
         repository.deleteContact(contact.contactId)
-        val contacts = repository.contacts()
-        _state.update { it.copy(contacts = contacts) }
+        refreshContacts()
     }
 
     fun completeSetup() = launchTask {
@@ -172,6 +212,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openMessage(id: Long?) = _state.update { it.copy(openMessageId = id) }
+
+    private var notificationJob: Job? = null
+
+    fun openNotificationId(id: String?) {
+        notificationJob?.cancel()
+        val number = id?.toLongOrNull()?.takeIf { it > 0 }
+        if (number == null || !repository.isLoggedIn) {
+            _state.update { it.copy(pendingNotificationId = null, notificationDetails = null, notificationError = null) }
+            return
+        }
+        val key = number.toString()
+        val owner = store.token ?: return
+        _state.update { it.copy(pendingNotificationId = key, notificationDetails = null, notificationError = null) }
+        notificationJob = viewModelScope.launch(requests) {
+            try {
+                val detail = repository.notificationDetails(number, owner)
+                _state.update {
+                    if (it.pendingNotificationId == key && store.token == owner) it.copy(notificationDetails = detail) else it
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update {
+                    if (it.pendingNotificationId == key && store.token == owner)
+                        it.copy(notificationError = "Bildirim doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.")
+                    else it
+                }
+            }
+        }
+    }
 
     /** Scans the SMS already in the phone's inbox (the screen asks for READ_SMS first). */
     fun scanInbox() = launchTask {
@@ -212,8 +282,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openTrustedNumbers() {
         _state.update { it.copy(screen = Screen.TRUSTED) }
         launchTask {
-            val numbers = repository.trustedNumbers()
-            _state.update { it.copy(trustedNumbers = numbers) }
+            refreshTrustedNumbers()
         }
     }
 
@@ -224,16 +293,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             label.isBlank() -> _state.update { it.copy(error = "Bu numara kimin? Kısa bir ad yazın.") }
             else -> launchTask {
                 repository.addTrustedNumber(phone, label.trim().take(40))
-                val numbers = repository.trustedNumbers()
-                _state.update { it.copy(trustedNumbers = numbers, info = "${label.trim()} güvenilir numaralara eklendi.") }
+                refreshTrustedNumbers(info = "${label.trim()} güvenilir numaralara eklendi.")
             }
         }
     }
 
     fun deleteTrustedNumber(number: TrustedNumber) = launchTask {
         repository.deleteTrustedNumber(number.numberId)
-        val numbers = repository.trustedNumbers()
-        _state.update { it.copy(trustedNumbers = numbers) }
+        refreshTrustedNumbers()
     }
 
     // ---------- US-08: recorded calls ----------
@@ -263,6 +330,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun lookupNumber(raw: String) {
+        val number = PhoneNumbers.normalize(raw)
+        if (number == null) {
+            _state.update { it.copy(error = "Telefon numarası geçersiz.") }
+            return
+        }
+        launchTask {
+            val call = repository.screenCall(number)
+            openCall(call.id)
+        }
+    }
+
     fun openCall(id: Long?) = _state.update { it.copy(openCallId = id) }
 
     /** From a message or call dialog: "trust this number" (US-04). */
@@ -275,12 +354,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- settings ----------
     fun saveServerUrl(url: String) {
-        store.serverUrl = url.ifBlank { com.siper.app.data.LocalStore.DEFAULT_SERVER }
+        if (!com.siper.app.BuildConfig.DEBUG) return
+        val target = url.ifBlank { com.siper.app.data.LocalStore.DEFAULT_SERVER }.trim().trimEnd('/')
+        if (repository.isLoggedIn && target != store.serverUrl.trimEnd('/')) {
+            _state.update { it.copy(error = "Sunucu adresini değiştirmeden önce mevcut oturumdan çıkın.") }
+            return
+        }
+        store.serverUrl = target
         _state.update { it.copy(serverUrl = store.serverUrl, info = "Sunucu adresi kaydedildi.") }
     }
 
-    fun logout() {
-        repository.logout()
-        _state.update { UiState(screen = Screen.PHONE, serverUrl = store.serverUrl) }
+    fun logout() = launchTask {
+        // If cleanup fails, retain the session so the user can retry safely.
+        repository.logoutWithDeviceCleanup()
+        resetSession(null)
+    }
+
+    private fun resetSession(error: String?) {
+        requests.cancelChildren()
+        autoScanJob?.cancel()
+        notificationJob?.cancel()
+        _state.value = UiState(screen = Screen.PHONE, serverUrl = store.serverUrl, error = error)
     }
 }

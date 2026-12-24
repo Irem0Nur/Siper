@@ -25,6 +25,7 @@ class RiskAlert:
     caller_number: str | None
     scenario_names: tuple[str, ...] = ()
     risk_score: int = 0
+    notification_id: int | None = None
 
 
 @dataclass
@@ -66,6 +67,16 @@ class FakeSmsGateway:
             return False
         self.sent.append((phone_number, text))
         return True
+
+
+class ConsoleSmsGateway(FakeSmsGateway):
+    """Development mode: prints each SMS in the server window instead of sending it."""
+
+    def send(self, phone_number: str, text: str) -> bool:
+        ok = super().send(phone_number, text)
+        if ok:
+            print(f"[SMS -> {phone_number}] {text}", flush=True)
+        return ok
 
 
 def _shorten(text: str, limit: int) -> str:

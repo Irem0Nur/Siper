@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Siper" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#0E2A47</item>
+    <bool name="disable_launch_preview">true</bool>
+    <style name="SiperBase" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowDisablePreview">@bool/disable_launch_preview</item>
+        <item name="android:windowBackground">#141517</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
+    <style name="Theme.Siper" parent="SiperBase" />
+    <style name="SiperLightBase" parent="SiperBase">
+        <item name="android:windowBackground">#F4F0E8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.Siper.Light" parent="SiperLightBase" />
 </resources>

@@ -31,11 +31,16 @@ class SiperCallScreeningService : CallScreeningService() {
         val number = callDetails.handle?.schemeSpecificPart.orEmpty()
         scope.launch {
             // Android expects an answer within about 5 seconds.
-            val call = withTimeoutOrNull(3_500) { repository.screenCall(number) }
-                ?: repository.recordUncheckedCall(number, "Kontrol edilemedi: sunucu zamanında yanıt vermedi.")
-            // Warn before answering Android, while the service is surely still running.
-            if (call.isWarning) Notifier.showCallWarning(this@SiperCallScreeningService, call)
-            respondToCall(callDetails, allow)
+            try {
+                val call = withTimeoutOrNull(3_500) { repository.screenCall(number) }
+                if (call?.isWarning == true) Notifier.showCallWarning(this@SiperCallScreeningService, call)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An unavailable assessment must not block the call or create a verdict.
+            } finally {
+                respondToCall(callDetails, allow)
+            }
         }
     }
 

@@ -3,11 +3,12 @@ package com.siper.app.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -15,7 +16,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
@@ -26,15 +26,19 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import com.siper.app.ui.theme.OrganicBackground
+import com.siper.app.ui.theme.siperColors
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
+import com.siper.app.ui.theme.RegistrationBackground
 
 /** Shared screen frame: top bar, loading bar and snackbar for errors and info. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,8 +49,11 @@ fun SiperScaffold(
     onDismissMessages: () -> Unit,
     onBack: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
+    showTopBar: Boolean = true,
+    registrationBackground: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    SystemBarIcons(darkStatus = !siperColors.dark, darkNavigation = !siperColors.dark)
     val snackbar = remember { SnackbarHostState() }
     val message = state.error ?: state.info
     LaunchedEffect(message) {
@@ -57,75 +64,93 @@ fun SiperScaffold(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Geri") }
-                    }
-                },
-                actions = {
-                    if (onSettings != null) {
-                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Ayarlar") }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White,
-                    actionIconContentColor = Color.White,
-                ),
-            )
+            if (showTopBar) {
+                TopAppBar(
+                    title = {
+                        if (title == "Siper") {
+                            SiperBrand()
+                        } else {
+                            Text(title)
+                        }
+                    },
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri") }
+                        }
+                    },
+                    actions = {
+                        if (onSettings != null) {
+                            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Ayarlar") }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = siperColors.background,
+                        titleContentColor = siperColors.text,
+                        navigationIconContentColor = siperColors.text,
+                        actionIconContentColor = siperColors.text,
+                    ),
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = siperColors.background,
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
+            if (registrationBackground) {
+                RegistrationBackground()
+            } else {
+                OrganicBackground()
+            }
             content(padding)
             if (state.loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(padding))
             }
-            state.busyText?.let { text ->
-                Surface(
-                    color = MaterialTheme.colorScheme.inverseSurface,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth(),
-                ) {
-                    Text(
-                        text,
-                        color = MaterialTheme.colorScheme.inverseOnSurface,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-            }
+
+            state.busyText?.let { BusyMessage(it, Modifier.align(Alignment.BottomCenter)) }
         }
     }
 }
 
-/** Lets the team point the app at the computer running the backend. */
 @Composable
-fun ServerDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var url by rememberSaveable { mutableStateOf(current) }
+internal fun BusyMessage(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.inverseSurface,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.padding(16.dp).fillMaxWidth(),
+    ) {
+        Text(text, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(16.dp))
+    }
+}
+
+@Composable
+fun SiperBrand(modifier: Modifier = Modifier) {
+    Box(modifier.padding(vertical = 2.dp)) {
+        SiperSignature(108.dp, horizontal = true, ink = siperColors.text)
+    }
+}
+
+internal enum class SettingsPage { MENU, APPEARANCE, DEVELOPER }
+
+@Composable
+internal fun AppearanceDialog(onThemeChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sunucu adresi") },
+        title = { Text("Görünüm") },
         text = {
-            Column {
-                Text(
-                    "Emülatörde http://10.0.2.2:8000 kullanın. Gerçek telefonda bilgisayarın " +
-                        "yerel IP adresini yazın, örneğin http://192.168.1.20:8000",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                )
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ThemeCards(onThemeChange)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(url); onDismiss() }) { Text("Kaydet") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
     )
 }
 
+@Composable
+internal fun ListNotice(status: ListStatus, retry: () -> Unit) {
+    if (status == ListStatus.LOADING) {
+        Text("Liste yükleniyor…")
+    } else if (status == ListStatus.FAILED) {
+        Text("Liste yüklenemedi.")
+        TextButton(onClick = retry) { Text("Yeniden dene") }
+    }
+}
