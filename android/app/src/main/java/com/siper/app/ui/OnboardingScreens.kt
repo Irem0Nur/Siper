@@ -83,13 +83,7 @@ fun CodeScreen(
     var code by rememberSaveable(state.phone) { mutableStateOf("") }
     val enabled = !state.loading && code.length == 6
     RegistrationPage(state, onDismissMessages, onBack = onBack) {
-        state.devCode?.let {
-            Text(
-                "Geliştirme modu • SMS gönderilmedi. Kod $it",
-                color = siperColors.text, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        VerificationHint(state.verificationHint)
         CodeDigitRow(code, { code = it.filter(Char::isDigit).take(6) }) {
             if (enabled) onVerify(code)
         }

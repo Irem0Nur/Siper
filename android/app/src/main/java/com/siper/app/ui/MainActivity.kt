@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val messages by viewModel.messages.collectAsStateWithLifecycle()
                 val calls by viewModel.calls.collectAsStateWithLifecycle()
-                var showSettings by rememberSaveable { mutableStateOf(false) }
+                var settings by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
 
                 var opening by remember {
                     mutableStateOf(
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.PHONE -> PhoneScreen(
                                     state = state,
                                     onSubmit = viewModel::requestCode,
-                                    onSettings = { showSettings = true },
+                                    onSettings = { settings = SettingsPage.MENU },
                                     onDismissMessages = viewModel::dismissMessages,
                                 )
                                 Screen.CODE -> {
@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.CONTACTS -> {
                                     if (state.setupComplete) BackHandler { viewModel.backToHome() }
                                     ContactsScreen(
+                                        onRetry = viewModel::loadContacts,
                                         state = state,
                                         onAdd = viewModel::addContact,
                                         onDelete = viewModel::deleteContact,
@@ -118,6 +119,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.TRUSTED -> {
                                     BackHandler { viewModel.backToHome() }
                                     TrustedNumbersScreen(
+                                        onRetry = viewModel::openTrustedNumbers,
                                         state = state,
                                         onAdd = viewModel::addTrustedNumber,
                                         onDelete = viewModel::deleteTrustedNumber,
@@ -126,6 +128,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 Screen.HOME -> SiperMainShell(
+                                    onRetryContacts = viewModel::loadContacts,
                                     state = state,
                                     messages = messages,
                                     calls = calls,
@@ -137,8 +140,10 @@ class MainActivity : ComponentActivity() {
                                     onTrustedNumbers = viewModel::openTrustedNumbers,
                                     onRecordingPicked = viewModel::onRecordingPicked,
                                     onOpenCall = viewModel::openCall,
+                                    onLookup = viewModel::lookupNumber,
                                     onTrustNumber = viewModel::trustNumber,
-                                    onSettings = { showSettings = true },
+                                    onSettings = { settings = SettingsPage.APPEARANCE },
+                                    onDeveloperSettings = { settings = SettingsPage.DEVELOPER },
                                     onLogout = viewModel::logout,
                                     onAddContact = viewModel::addContact,
                                     onDeleteContact = viewModel::deleteContact,
@@ -155,16 +160,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (state.screen == Screen.HOME) {
-                    if (state.pendingRecording != null) {
-                        RecordingDialog(onSend = viewModel::sendRecording, onCancel = viewModel::cancelRecording)
+                    val recording = state.pendingRecording
+                    if (recording != null) {
+                        RecordingDialog(uri = recording, onSend = viewModel::sendRecording, onCancel = viewModel::cancelRecording)
                     } else {
                         calls.firstOrNull { it.id == state.openCallId }?.let { call ->
                             CallDialog(call, onDismiss = { viewModel.openCall(null) }, onTrust = viewModel::trustNumber)
                         }
                     }
                 }
-                if (showSettings) {
+                settings?.let { page ->
                     SettingsDialog(
+                        page = page,
+                        navigate = { settings = it },
                         current = state.serverUrl,
                         onSave = viewModel::saveServerUrl,
                         onThemeChange = { useDark ->
@@ -177,7 +185,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         },
-                        onDismiss = { showSettings = false },
+                        onDismiss = { settings = null },
                     )
                 }
             }

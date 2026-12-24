@@ -16,7 +16,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
@@ -27,11 +26,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
@@ -42,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.Role
 import com.siper.app.ui.theme.RegistrationBackground
 
@@ -135,49 +129,28 @@ fun SiperBrand(modifier: Modifier = Modifier) {
     }
 }
 
+internal enum class SettingsPage { MENU, APPEARANCE, DEVELOPER }
+
 @Composable
-fun SettingsDialog(
-    current: String,
-    onSave: (String) -> Unit,
-    onThemeChange: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var url by rememberSaveable { mutableStateOf(current) }
+internal fun AppearanceDialog(onThemeChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ayarlar") },
+        title = { Text("Görünüm") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Görünüm", style = MaterialTheme.typography.titleMedium)
-                Column(Modifier.selectableGroup()) {
-                    for (dark in listOf(true, false)) {
-                        val selected = dark == siperColors.dark
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .selectable(selected, role = Role.RadioButton) { onThemeChange(dark) },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected, onClick = null)
-                            Text(if (dark) "Koyu · ZIRH" else "Açık · SİPER", Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
-                Text("Sunucu adresi", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Emülatörde http://10.0.2.2:8000 kullanın. Gerçek telefonda bilgisayarın " +
-                        "yerel IP adresini yazın, örneğin http://192.168.1.20:8000",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                )
+                ThemeCards(onThemeChange)
             }
         },
-        confirmButton = { TextButton(onClick = { if (url != current) onSave(url); onDismiss() }) { Text("Kaydet") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
     )
 }
 
+@Composable
+internal fun ListNotice(status: ListStatus, retry: () -> Unit) {
+    if (status == ListStatus.LOADING) {
+        Text("Liste yükleniyor…")
+    } else if (status == ListStatus.FAILED) {
+        Text("Liste yüklenemedi.")
+        TextButton(onClick = retry) { Text("Yeniden dene") }
+    }
+}

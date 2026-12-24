@@ -24,7 +24,7 @@ class SiperFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         val app = application as SiperApp
-        app.repository.store.fcmToken = token
+        runCatching { app.repository.store.saveFcmToken(token) }
         scope.launch {
             app.repository.registerDeviceIfEnabled()
         }

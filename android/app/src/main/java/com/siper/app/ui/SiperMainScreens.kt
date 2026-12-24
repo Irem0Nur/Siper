@@ -1,6 +1,18 @@
 package com.siper.app.ui
 
 import android.Manifest
+import androidx.compose.ui.res.painterResource
+import com.siper.app.R
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.unit.sp
+import com.siper.app.data.PhoneNumbers
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -81,154 +93,25 @@ fun AnalysisScreen(
         if (ok) onScanInbox() else onPermissionDenied("SMS okuma")
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(
-            start = OrganicEditorialSpacing.xl,
-            end = OrganicEditorialSpacing.xl,
-            top = OrganicEditorialSpacing.xxl,
-            bottom = OrganicEditorialSpacing.xxxl,
-        ),
-        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm)) {
-                Text(
-                    text = "Mesaj analizi",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "Bir mesajı kontrol edin veya gelen kutunuzdaki son sonuçları tarayın.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        item {
-            OrganicEditorialCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = siperColors.background,
-            ) {
-                Column(
-                    modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                    verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-                ) {
-                    Text(
-                        text = "Mesaj analizi",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    OrganicTextField(
-                        value = testText,
-                        onValueChange = { testText = it },
-                        label = "Şüpheli mesaj",
-                        placeholder = "Mesaj metnini buraya yapıştırın",
-                        supportingText = "Metin mevcut Siper API sözleşmesiyle analiz edilir.",
-                        singleLine = false,
-                        minLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OrganicPrimaryButton(
-                        text = "Mesajı kontrol et",
-                        onClick = {
-                            onTestSms(testText)
-                            testText = ""
-                        },
-                        enabled = !state.loading && testText.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OrganicScanningGraphic(
-                        active = state.loading,
-                        modifier = Modifier.fillMaxWidth(),
-                        size = 150.dp,
-                    )
-                    OrganicSecondaryButton(
-                        text = "Telefondaki mesajları tara",
-                        onClick = {
-                            if (granted(context, Manifest.permission.READ_SMS)) {
-                                onScanInbox()
-                            } else {
-                                readSms.launch(Manifest.permission.READ_SMS)
-                            }
-                        },
-                        enabled = !state.loading,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = "Gelen kutunuzdaki son 30 mesaj kontrol edilir; daha önce taranan mesajlar atlanır.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        item {
-            OrganicEditorialCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = siperColors.accent.copy(alpha = 0.16f),
-            ) {
-                Column(
-                    modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                    verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.md),
-                ) {
-                    Text(
-                        text = "Arama analizi",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = if (calls.isEmpty()) {
-                            "Henüz cihazda kayıtlı arama kontrol sonucu yok."
-                        } else {
-                            "${calls.size} arama kontrol sonucu kayıtlı."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OrganicSecondaryButton(
-                        text = "Arama sonuçlarını gör",
-                        onClick = onOpenCallAnalysis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-        item {
-            OrganicSecondaryButton(
-                text = "Kontrol edilen mesaj geçmişi",
-                onClick = onOpenHistory,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            OrganicEditorialCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = siperColors.glass.copy(alpha = 0.24f),
-            ) {
-                Column(
-                    modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                    verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm),
-                ) {
-                    Text(
-                        text = "Ses analizi",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "Görüşme kaydını seçin veya kayıt uygulamasından Siper ile paylaşın. Gönderdiğiniz kayıt metne çevrilip dolandırıcılık senaryolarıyla karşılaştırılır.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OrganicSecondaryButton(
-                        text = "Kayıt seç",
-                        onClick = onPickRecording,
-                        enabled = !state.loading,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
+    var submitted by rememberSaveable { mutableStateOf(false) }
+    if (submitted && state.loading) {
+        ScanPage(false,padding)
+        return
+    }
+    Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Studio("Mesaj\nanalizi.",0)
+        Text("Kontrol edilecek mesaj",fontWeight=FontWeight.Bold)
+        OutlinedTextField(testText,{testText=it},Modifier.fillMaxWidth(),minLines=3,
+            placeholder={Text("Mesaj metnini yapıştırın")},shape=MaterialTheme.shapes.large)
+        OrganicPrimaryButton(text="Mesajı kontrol et",enabled=testText.isNotBlank()&&!state.loading,
+            onClick={submitted=true;onTestSms(testText)},modifier=Modifier.fillMaxWidth())
+        OrganicSecondaryButton(text="Taranan mesajlarım",onClick=onOpenHistory,modifier=Modifier.fillMaxWidth())
+        OrganicSecondaryButton(text="Gelen kutusunu tara",enabled=!state.loading,onClick={
+            submitted=true
+            if(granted(context,Manifest.permission.READ_SMS)) onScanInbox() else readSms.launch(Manifest.permission.READ_SMS)
+        },modifier=Modifier.fillMaxWidth())
+        TextButton(onClick=onOpenCallAnalysis,modifier=Modifier.fillMaxWidth()){Text("Arama ve ses kaydı analizi")}
     }
 }
 
@@ -241,69 +124,42 @@ fun HistoryScreen(
     padding: PaddingValues,
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf("Tümü") }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(
-            start = OrganicEditorialSpacing.xl,
-            end = OrganicEditorialSpacing.xl,
-            top = OrganicEditorialSpacing.xxl,
-            bottom = OrganicEditorialSpacing.xxxl,
-        ),
-        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm)) {
-                Text(
-                    text = "Geçmiş",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "Cihazda kayıtlı SMS ve arama kontrol sonuçları.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    val entries = remember(messages,calls,selectedFilter) {
+        (messages.filter { selectedFilter!="Arama" }.map { Triple(it.receivedAt,it,null) } +
+            calls.filter { selectedFilter!="SMS" }.map { Triple(it.receivedAt,null,it) })
+            .sortedByDescending { it.first }
+    }
+    val dateFormat = remember { java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale.forLanguageTag("tr-TR")) }
+    LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(18.dp)) {
+        item { Studio("Geçmiş",7) }
+        item { HistoryFilterTabs(selectedFilter){selectedFilter=it} }
+        if(entries.isEmpty()) item { EmptyHistoryCard("Henüz kayıt yok.") }
+        entries.groupBy { dateFormat.format(java.util.Date(it.first)) }
+            .forEach { (date,day) ->
+            item { Text(date,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=12.dp)) }
+            items(day.size) { index ->
+                val (time,sms,call)=day[index]
+                val level=sms?.riskLevel ?: call!!.riskLevel
+                Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(24.dp).fillMaxHeight(),contentAlignment=Alignment.Center) {
+                        Box(Modifier.fillMaxHeight().width(4.dp).background(steel))
+                        Text("●",color=signal(level),fontSize=24.sp)
+                    }
+                    Frost(Modifier.padding(vertical=6.dp).clickable(role=Role.Button) {
+                        if(sms!=null) onOpenMessage(sms.id) else onOpenCall(call!!.id)
+                    }) {
+                        Text(android.text.format.DateFormat.format("HH:mm",time).toString(),color=siperColors.muted)
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Icon(painterResource(if(sms!=null) R.drawable.line_message else R.drawable.line_call),null,
+                                Modifier.size(28.dp),tint=siperColors.text)
+                            Spacer(Modifier.width(10.dp))
+                            Text(if(sms!=null) "SMS" else if(call?.isRecording==true) "Kayıt" else "Arama",
+                                Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                            OrganicRiskLabel(level)
+                        }
+                    }
+                }
             }
-        }
-        item {
-            HistoryFilterTabs(
-                selected = selectedFilter,
-                onSelected = { selectedFilter = it },
-            )
-        }
-        if (selectedFilter != "Arama") {
-        item {
-            Text(
-                text = "Kontrol edilen mesajlar",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        if (messages.isEmpty()) {
-            item {
-                EmptyHistoryCard("Henüz kontrol edilen mesaj yok.")
-            }
-        }
-        items(messages, key = { "history-message-${it.id}" }) { message ->
-            MessageCard(message, onClick = { onOpenMessage(message.id) })
-        }
-        }
-        if (selectedFilter != "SMS") {
-        item {
-            Text(
-                text = "Kontrol edilen aramalar",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        if (calls.isEmpty()) {
-            item {
-                EmptyHistoryCard("Henüz kontrol edilen arama yok.")
-            }
-        }
-        items(calls, key = { "history-call-${it.id}" }) { call ->
-            CallCard(call) { onOpenCall(call.id) }
-        }
         }
     }
 }
@@ -317,162 +173,22 @@ fun MessageResultScreen(
 ) {
     val context = LocalContext.current
     var pendingLink by remember { mutableStateOf<LinkResult?>(null) }
-    var detailsExpanded by rememberSaveable { mutableStateOf(false) }
-    val palette = riskPalette(message.riskLevel)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(padding)
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = OrganicEditorialSpacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Sonuç ekranını kapat",
-                )
-            }
-            Text(
-                text = "Mesaj analizi sonucu",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Studio("Analiz sonucu",2)
+        Verdict(message.riskLevel,message.riskScore,message.reasons)
+        Frost {
+            Text("Güvenlik önerisi",style=MaterialTheme.typography.titleMedium)
+            Text(securityRecommendation(message.riskLevel),style=MaterialTheme.typography.bodyLarge)
         }
-
-        OrganicEditorialEnter(visible = true) {
-            Column(
-                modifier = Modifier.padding(horizontal = OrganicEditorialSpacing.xl),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-            ) {
-                OrganicRiskGauge(
-                    level = message.riskLevel,
-                    riskScore = message.riskScore,
-                    modifier = Modifier.fillMaxWidth(),
-                    size = 210.dp,
-                )
-                OrganicRiskLabel(message.riskLevel)
-                if (message.riskLevel.uppercase() != "UNKNOWN") {
-                    Text(
-                        text = "Risk puanı ${message.riskScore}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = if (siperColors.dark) siperColors.text else palette.onContainer,
-                    )
-                }
-                Text(
-                    text = "Gönderen: ${message.sender}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (looksLikePhone(message.sender)) TrustNumberRow(message.sender, onTrustNumber)
-            }
+        Frost {
+            Text(message.sender,fontWeight=FontWeight.Bold)
+            Text(message.content)
+            if(looksLikePhone(message.sender)) TrustNumberRow(message.sender,onTrustNumber)
         }
-
-        OrganicEditorialEnter(visible = true) {
-            Column(
-                modifier = Modifier.padding(
-                    start = OrganicEditorialSpacing.xl,
-                    end = OrganicEditorialSpacing.xl,
-                    top = OrganicEditorialSpacing.xxl,
-                    bottom = OrganicEditorialSpacing.xxxl,
-                ),
-                verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-            ) {
-                OrganicEditorialCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = siperColors.background,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm),
-                    ) {
-                        Text(
-                            text = "Kontrol edilen mesaj",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = message.content,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-
-                OrganicEditorialCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(),
-                    containerColor = palette.container,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.md),
-                    ) {
-                        Text(
-                            text = "Backend analizi",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.onContainer,
-                        )
-                        if (message.reasons.isEmpty()) {
-                            Text(
-                                text = "Bu sonuç için açıklama verilmedi.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.onContainer,
-                            )
-                        } else {
-                            message.reasons.forEach { reason ->
-                                Text(
-                                    text = reason,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.onContainer,
-                                )
-                            }
-                        }
-                        OrganicSecondaryButton(
-                            text = if (detailsExpanded) "Detayları gizle" else "Güvenlik önerilerini göster",
-                            onClick = { detailsExpanded = !detailsExpanded },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (detailsExpanded) {
-                            HorizontalDivider()
-                            Text(
-                                text = securityRecommendation(message.riskLevel),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.onContainer,
-                            )
-                        }
-                    }
-                }
-
-                if (message.links.isNotEmpty()) {
-                    Text(
-                        text = "Bağlantılar",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    message.links.forEach { link ->
-                        LinkResultCard(
-                            link = link,
-                            onClick = { pendingLink = link },
-                        )
-                    }
-                }
-
-                OrganicPrimaryButton(
-                    text = "Sonucu kapat",
-                    onClick = onClose,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        message.links.forEach { link -> LinkResultCard(link=link,onClick={pendingLink=link}) }
+        OrganicSecondaryButton(text="Sonucu kapat",onClick=onClose,modifier=Modifier.fillMaxWidth())
     }
-
     pendingLink?.let { link ->
         AlertDialog(
             onDismissRequest = { pendingLink = null },
@@ -535,7 +251,7 @@ private fun LinkResultCard(
             Text(
                 text = if (dangerous) "Şüpheli bağlantı" else "Bağlantı kontrol sonucu",
                 style = MaterialTheme.typography.titleMedium,
-                color = if (dangerous) RiskHigh else MaterialTheme.colorScheme.primary,
+                color = if (dangerous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
             Text(
                 text = link.host.ifBlank { link.url },
@@ -563,136 +279,24 @@ fun CallAnalysisScreen(
     onOpenCall: (Long?) -> Unit,
     onPickRecording: () -> Unit,
     loading: Boolean,
+    onLookup: (String) -> Unit,
     padding: PaddingValues,
 ) {
-    val latest = calls.firstOrNull()
-    val palette = riskPalette(latest?.riskLevel.orEmpty())
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(
-            start = OrganicEditorialSpacing.xl,
-            end = OrganicEditorialSpacing.xl,
-            top = OrganicEditorialSpacing.lg,
-            bottom = OrganicEditorialSpacing.xxxl,
-        ),
-        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-    ) {
+    var number by rememberSaveable { mutableStateOf("") }
+    LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(),contentPadding=PaddingValues(horizontal=20.dp,vertical=8.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        item { Studio("Arama\nanalizi.",3) }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Arama analizi ekranını kapat",
-                    )
-                }
-                Text(
-                    text = "Arama analizi",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            OutlinedTextField(number,{number=it},Modifier.fillMaxWidth(),label={Text("Telefon numarası")},
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true,shape=MaterialTheme.shapes.large)
         }
-        item {
-            OrganicSecondaryButton(
-                text = "Görüşme kaydı seç",
-                onClick = onPickRecording,
-                enabled = !loading,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (latest == null) {
-            item {
-                EmptyHistoryCard("Henüz arama kontrol sonucu yok.")
-            }
-        } else {
-            item {
-                OrganicEditorialEnter(visible = true) {
-                    OrganicEditorialCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = palette.container,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-                        ) {
-                            OrganicRiskGauge(
-                                level = latest.riskLevel,
-                                riskScore = latest.riskScore,
-                                modifier = Modifier.fillMaxWidth(),
-                                size = 190.dp,
-                            )
-                            OrganicRiskLabel(latest.riskLevel)
-                            Text(
-                                text = latest.number.ifBlank { "Gizli numara" },
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = palette.onContainer,
-                            )
-                            if (latest.riskLevel.uppercase() != "UNKNOWN") {
-                                Text(
-                                    text = "Risk puanı ${latest.riskScore}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = palette.onContainer,
-                                )
-                            }
-                            Text(
-                                text = riskLabel(latest.riskLevel),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = palette.onContainer,
-                            )
-                            TextButton(onClick = { onOpenCall(latest.id) }) {
-                                Text("Arama ayrıntıları", color = palette.onContainer)
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                OrganicEditorialCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = siperColors.background,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm),
-                    ) {
-                        Text(
-                            text = "Şikayet / kontrol nedeni",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (latest.reasons.isEmpty()) {
-                            Text(
-                                text = "Bu arama için açıklama verilmedi.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            latest.reasons.forEach { reason ->
-                                Text(
-                                    text = reason,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Text(
-                    text = "Önceki arama sonuçları",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            items(calls.drop(1), key = { "call-analysis-${it.id}" }) { call ->
-                CallCard(call) { onOpenCall(call.id) }
-            }
-        }
+        item { OrganicPrimaryButton(text="Numarayı kontrol et",onClick={onLookup(number)},
+            enabled=!loading && number.isNotBlank(),modifier=Modifier.fillMaxWidth()) }
+        item { OrganicSecondaryButton(text="Ses kaydı seç",onClick=onPickRecording,enabled=!loading,modifier=Modifier.fillMaxWidth()) }
+        item {Text("Son aramalar",fontWeight=FontWeight.Bold)}
+        if(calls.isEmpty()) item {EmptyHistoryCard("Henüz arama yok.")}
+        items(calls,key={it.id}) { call -> CallCard(call){onOpenCall(call.id)} }
+        item {TextButton(onClick=onBack){Text("Geri")}}
     }
 }
 
@@ -716,84 +320,43 @@ private fun openUrl(context: Context, url: String) {
 fun ProfileScreen(
     state: UiState,
     onOpenContacts: () -> Unit,
+    onPermissionDenied: (String) -> Unit,
     onTrustedNumbers: () -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
     padding: PaddingValues,
+    onDeveloperSettings: () -> Unit = {},
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(
-            start = OrganicEditorialSpacing.xl,
-            end = OrganicEditorialSpacing.xl,
-            top = OrganicEditorialSpacing.xxl,
-            bottom = OrganicEditorialSpacing.xxxl,
-        ),
-        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
-    ) {
-        item {
-            Text(
-                text = "Profil",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        item {
-            OrganicEditorialCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = siperColors.metal.copy(alpha = 0.22f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(OrganicEditorialSpacing.xl),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SiperMark(size = 96.dp)
-                    Column(
-                        modifier = Modifier.padding(start = OrganicEditorialSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.sm),
-                    ) {
-                        Text(
-                            text = state.subscriberName.ifBlank { "Siper kullanıcı" },
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "${state.contacts.size} güvenilir kişi",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    var permissions by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Text("Profil",fontFamily=EditorialSerif,fontSize=36.sp)
+        Studio(state.subscriberName + if(state.phone.isBlank()) "" else "\n••• ••• "+state.phone.takeLast(4),8)
+        Frost {
+            @Composable fun Option(label:String, icon:Int, action:()->Unit) {
+                Row(Modifier.fillMaxWidth().heightIn(min=50.dp).clickable(role=Role.Button,onClick=action),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    when(icon) {
+                        -1 -> Icon(Icons.Filled.Settings,null)
+                        -2 -> Icon(Icons.AutoMirrored.Filled.ExitToApp,null)
+                        -3 -> Icon(Icons.Filled.Lock,null)
+                        else -> Icon(painterResource(icon),null,Modifier.size(24.dp))
                     }
+                    Text(label,Modifier.weight(1f).padding(horizontal=12.dp),fontWeight=FontWeight.Medium)
+                    Text("›",fontSize=24.sp)
                 }
             }
-
-        }
-        item {
-            OrganicPrimaryButton(
-                text = "Güvenilir kişileri yönet",
-                onClick = onOpenContacts,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            OrganicSecondaryButton(
-                text = "Güvenilir numaralar",
-                onClick = onTrustedNumbers,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            OrganicSecondaryButton(
-                text = "Ayarlar",
-                onClick = onSettings,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            OrganicSecondaryButton(
-                text = "Çıkış yap",
-                onClick = onLogout,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Option("Güvenlik izinleri",-3){permissions=!permissions}
+            if(permissions) ProtectionCard(onPermissionDenied)
+            Option("Güvenilen kişiler",R.drawable.line_people,onOpenContacts)
+            Option("Güvenilir numaralar",R.drawable.line_call,onTrustedNumbers)
+            HorizontalDivider(color=siperColors.metal)
+            Option("Görünüm · "+if(siperColors.dark)"ZIRH" else "SİPER",R.drawable.line_home,onSettings)
+            if (com.siper.app.BuildConfig.DEBUG) {
+                Option("Geliştirici Ayarları", -1, onDeveloperSettings)
+            }
+            HorizontalDivider(color=siperColors.metal)
+            Option("Çıkış yap",-2,onLogout)
         }
     }
 }

@@ -14,7 +14,7 @@ object FirebaseBootstrap {
             val app = try {
                 FirebaseApp.initializeApp(context)
             } catch (e: IllegalStateException) {
-                Log.e(TAG, "Firebase configuration is unavailable", e)
+                Log.e(TAG, "Firebase configuration is unavailable")
                 return false
             }
             if (app == null) {
@@ -24,8 +24,8 @@ object FirebaseBootstrap {
         }
 
         FirebaseMessaging.getInstance().token
-            .addOnSuccessListener { store.fcmToken = it }
-            .addOnFailureListener { Log.e(TAG, "FCM token retrieval failed", it) }
+            .addOnSuccessListener { runCatching { store.saveFcmToken(it) } }
+            .addOnFailureListener { Log.e(TAG, "FCM token retrieval failed") }
         return true
     }
 }

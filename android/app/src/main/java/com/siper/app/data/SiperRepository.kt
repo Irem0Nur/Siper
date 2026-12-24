@@ -16,7 +16,25 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Single entry point the UI, the SMS receiver and the call screening service use. */
 class SiperRepository(val store: LocalStore) {
-    private val api = ApiClient(store)
+    private val api = ApiClient(store, ::expire)
+    private val _expiration = MutableStateFlow(0L)
+    val expiration = _expiration.asStateFlow()
+
+    @Synchronized private fun expire(session: String) {
+        if (!isCurrentSession(store.token, session)) return
+        try {
+            logout()
+        } finally {
+            _expiration.value++
+        }
+    }
+
+    private fun session() = store.token ?: throw ApiException(httpError(401), 401)
+
+    @Synchronized private fun saveCall(owner: String, call: StoredCall) {
+        if (!isCurrentSession(store.token, owner)) throw kotlinx.coroutines.CancellationException()
+        _calls.value = store.addCall(call)
+    }
 
     private val _messages = MutableStateFlow(store.messages())
     /** Scanned SMS, newest first. Updates while the app is open when a new SMS arrives. */
@@ -29,31 +47,31 @@ class SiperRepository(val store: LocalStore) {
     val isLoggedIn get() = store.token != null
 
     // ---------- US-01 ----------
-    /** Returns the development code if the server is in development mode, otherwise null. */
-    suspend fun requestCode(phone: String): String? {
-        val response = api.requestCode(phone)
-        return response.optString("devCode").ifBlank { null }
-    }
+    suspend fun requestCode(phone: String) = api.requestCode(phone)
 
     suspend fun verify(phone: String, code: String, name: String?): Subscriber {
+        if (store.unavailable) throw StorageFailure()
         val (token, subscriber) = api.verify(phone, code, name)
-        store.token = token
-        remember(subscriber)
+        store.saveSubscriber(subscriber, token)
         return subscriber
     }
 
-    suspend fun refreshSubscriber(): Subscriber = api.me().also(::remember)
+    suspend fun refreshSubscriber(): Subscriber = updateSubscriber { api.me() }
 
-    private fun remember(s: Subscriber) {
-        store.subscriberName = s.name
-        store.phoneNumber = s.phoneNumber
-        store.setupComplete = s.setupComplete
+    private suspend fun updateSubscriber(request: suspend () -> Subscriber): Subscriber {
+        val owner = session()
+        val subscriber = request()
+        synchronized(this) {
+            if (!isCurrentSession(store.token, owner)) throw kotlinx.coroutines.CancellationException()
+            store.saveSubscriber(subscriber, owner)
+        }
+        return subscriber
     }
 
-    fun logout() {
-        store.clearSession()
+    @Synchronized fun logout() {
         _messages.value = emptyList()
         _calls.value = emptyList()
+        store.clearSession()
     }
 
     suspend fun registerDeviceIfEnabled() {
@@ -77,7 +95,7 @@ class SiperRepository(val store: LocalStore) {
 
     suspend fun deleteContact(id: Long) = api.deleteContact(id)
 
-    suspend fun completeSetup(): Subscriber = api.completeSetup().also(::remember)
+    suspend fun completeSetup(): Subscriber = updateSubscriber { api.completeSetup() }
 
     // ---------- US-05 + US-06 ----------
     /** Sends an SMS to the server for analysis and keeps the result on the phone. */
@@ -87,23 +105,23 @@ class SiperRepository(val store: LocalStore) {
         receivedAt: Long = System.currentTimeMillis(),
     ): StoredMessage {
         val id = nextId()
-        val message = try {
-            val o = api.analyzeSms(sender, content)
-            StoredMessage(
-                id = id,
-                sender = sender,
-                content = content,
-                receivedAt = receivedAt,
-                riskLevel = o.getString("riskLevel"),
-                riskScore = o.optInt("riskScore"),
-                reasons = o.optJSONArray("reasons").strings(),
-                links = o.optJSONArray("links").objects().map(LinkResult::fromJson),
-                category = o.optString("category", "NORMAL"),
-            )
-        } catch (e: ApiException) {
-            StoredMessage(id, sender, content, receivedAt, "UNKNOWN", 0, listOf("Kontrol edilemedi: ${e.message}"), emptyList())
+        val owner = session()
+        val o = api.analyzeSms(sender, content)
+        val message = StoredMessage(
+            id = id,
+            sender = sender,
+            content = content,
+            receivedAt = receivedAt,
+            riskLevel = o.getString("riskLevel"),
+            riskScore = (o.opt("riskScore") as? Number)?.toInt(),
+            reasons = o.optJSONArray("reasons").strings(),
+            links = o.optJSONArray("links").objects().map(LinkResult::fromJson),
+            category = o.optString("category", "NORMAL"),
+        )
+        synchronized(this) {
+            if (!isCurrentSession(store.token, owner)) throw kotlinx.coroutines.CancellationException()
+            _messages.value = store.addMessage(message)
         }
-        _messages.value = store.addMessage(message)
         return message
     }
 
@@ -180,23 +198,11 @@ class SiperRepository(val store: LocalStore) {
      * visible in the app, including calls that were safe or could not be checked.
      */
     suspend fun screenCall(number: String): StoredCall {
+        val owner = session()
         val now = System.currentTimeMillis()
-        val call = try {
-            val r = api.checkCaller(number)
-            StoredCall(nextId(), number, now, r.riskLevel, r.riskScore, r.reasons)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            StoredCall(nextId(), number, now, "UNKNOWN", 0, listOf("Kontrol edilemedi: ${e.message ?: "sunucuya ulaşılamadı"}"))
-        }
-        _calls.value = store.addCall(call)
-        return call
-    }
-
-    /** Records a call that could not be checked in time. */
-    fun recordUncheckedCall(number: String, reason: String): StoredCall {
-        val call = StoredCall(nextId(), number, System.currentTimeMillis(), "UNKNOWN", 0, listOf(reason))
-        _calls.value = store.addCall(call)
+        val r = api.checkCaller(number)
+        val call = StoredCall(nextId(), number, now, r.riskLevel, r.riskScore, r.reasons)
+        saveCall(owner, call)
         return call
     }
 
@@ -213,6 +219,7 @@ class SiperRepository(val store: LocalStore) {
      * turns it into text and scores it. The result is kept in the call list.
      */
     suspend fun analyzeRecording(context: Context, uri: Uri, callerNumber: String): StoredCall {
+        val owner = session()
         val (bytes, name, mime) = try {
             withContext(Dispatchers.IO) { readAudio(context, uri) }
         } catch (e: ApiException) {
@@ -226,14 +233,14 @@ class SiperRepository(val store: LocalStore) {
             number = if (o.isNull("phoneNumber")) callerNumber else o.getString("phoneNumber"),
             receivedAt = System.currentTimeMillis(),
             riskLevel = o.getString("riskLevel"),
-            riskScore = o.optInt("riskScore"),
+            riskScore = (o.opt("riskScore") as? Number)?.toInt(),
             reasons = o.optJSONArray("reasons").strings(),
             transcript = o.optString("transcript"),
             durationSeconds = o.optDouble("durationSeconds"),
             processingSeconds = o.optDouble("processingSeconds"),
             scenarios = o.optJSONArray("scenarios").objects().map { it.getString("scenarioName") },
         )
-        _calls.value = store.addCall(call)
+        saveCall(owner, call)
         return call
     }
 
@@ -264,3 +271,6 @@ class SiperRepository(val store: LocalStore) {
         const val MAX_RECORDING_BYTES = 25 * 1024 * 1024
     }
 }
+
+internal fun isCurrentSession(current: String?, owner: String): Boolean =
+    owner.isNotBlank() && current == owner

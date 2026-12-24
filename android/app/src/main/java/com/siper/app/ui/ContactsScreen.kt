@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -49,9 +50,11 @@ fun ContactsScreen(
     onComplete: () -> Unit,
     onBack: (() -> Unit)?,
     onDismissMessages: () -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     SiperScaffold("Güvenilir kişiler", state, onDismissMessages, onBack = onBack) { padding ->
         ContactsContent(
+            onRetry = onRetry,
             state = state,
             onAdd = onAdd,
             onDelete = onDelete,
@@ -70,40 +73,39 @@ fun ContactsContent(
     onComplete: () -> Unit,
     showCompleteButton: Boolean,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {},
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var relationship by rememberSaveable { mutableStateOf(TrustedContact.RELATIONSHIPS.first()) }
     var menuOpen by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<TrustedContact?>(null) }
+    deleting?.let { person ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Kişiyi kaldır") },
+            text = { Text("${person.name} artık güvenlik uyarılarını almayacak.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                deleting = null
+                onDelete(person)
+            }) { Text("Kaldır") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { deleting = null }) { Text("Vazgeç") } }
+        )
+    }
     val full = state.contacts.size >= 3
 
     Column(
         modifier = modifier
             .padding(horizontal = OrganicEditorialSpacing.xl)
-            .verticalScroll(rememberScrollState()),
+            .imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
     ) {
-        Text(
-            text = "Siper Çemberi",
-            style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = OrganicEditorialSpacing.xxl),
-        )
-        Text(
-            text = "Yüksek riskli bir durum olduğunda bu kişilere haber verilecek. En az 1, en fazla 3 kişi ekleyin.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SiperCircleNetwork(
-            names = state.contacts.map { it.name },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = "${state.contacts.size} / 3 kişi",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-
+        Studio("Siper Çemberi",6,state.contacts.map { it.name })
+        if (state.contactsStatus != ListStatus.READY) {
+            ListNotice(state.contactsStatus, onRetry)
+            return@Column
+        }
+        Text("Güvenilen kişiler (${state.contacts.size}/3)",fontWeight=FontWeight.Bold)
         state.contacts.forEach { contact ->
             OrganicEditorialEnter(visible = true) {
                 OrganicEditorialCard(
@@ -124,13 +126,13 @@ fun ContactsContent(
                         ) {
                             Text(contact.name, fontWeight = FontWeight.SemiBold)
                             Text(
-                                text = "${contact.relationship} · ${PhoneNumbers.pretty(contact.phoneNumber)}",
+                                text = "${contact.relationship} · ••• ••• ${contact.phoneNumber.takeLast(4)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         IconButton(
-                            onClick = { onDelete(contact) },
+                            onClick = { deleting = contact },
                             enabled = !state.loading,
                         ) {
                             Icon(

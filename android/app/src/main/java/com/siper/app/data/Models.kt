@@ -81,7 +81,7 @@ data class StoredMessage(
     val content: String,
     val receivedAt: Long,
     val riskLevel: String, // LOW, MEDIUM, HIGH, or UNKNOWN when the server could not be reached
-    val riskScore: Int,
+    val riskScore: Int?,
     val reasons: List<String>,
     val links: List<LinkResult>,
     val category: String = "NORMAL", // NORMAL, FRAUD or ADVERT (campaign / advertising)
@@ -103,7 +103,7 @@ data class StoredMessage(
             content = o.getString("content"),
             receivedAt = o.getLong("receivedAt"),
             riskLevel = o.getString("riskLevel"),
-            riskScore = o.optInt("riskScore"),
+            riskScore = (o.opt("riskScore") as? Number)?.toInt(),
             reasons = o.optJSONArray("reasons").strings(),
             links = o.optJSONArray("links").objects().map(LinkResult::fromJson),
             category = o.optString("category", "NORMAL"),
@@ -121,7 +121,7 @@ data class StoredCall(
     val number: String,
     val receivedAt: Long,
     val riskLevel: String, // LOW, MEDIUM, HIGH, or UNKNOWN when the server could not be reached
-    val riskScore: Int,
+    val riskScore: Int?,
     val reasons: List<String>,
     val transcript: String? = null,
     val durationSeconds: Double? = null,
@@ -146,7 +146,7 @@ data class StoredCall(
             number = o.getString("number"),
             receivedAt = o.getLong("receivedAt"),
             riskLevel = o.getString("riskLevel"),
-            riskScore = o.optInt("riskScore"),
+            riskScore = (o.opt("riskScore") as? Number)?.toInt(),
             reasons = o.optJSONArray("reasons").strings(),
             transcript = if (o.isNull("transcript")) null else o.optString("transcript"),
             durationSeconds = if (o.isNull("durationSeconds")) null else o.optDouble("durationSeconds"),
@@ -163,7 +163,7 @@ data class CallerResult(
     val isSpoofed: Boolean,
     val isVerifiedInstitution: Boolean,
     val riskLevel: String,
-    val riskScore: Int,
+    val riskScore: Int?,
     val reasons: List<String>,
 ) {
     companion object {
@@ -173,7 +173,7 @@ data class CallerResult(
             isSpoofed = o.optBoolean("isSpoofed"),
             isVerifiedInstitution = o.optBoolean("isVerifiedInstitution"),
             riskLevel = o.getString("riskLevel"),
-            riskScore = o.optInt("riskScore"),
+            riskScore = (o.opt("riskScore") as? Number)?.toInt(),
             reasons = o.optJSONArray("reasons").strings(),
         )
     }

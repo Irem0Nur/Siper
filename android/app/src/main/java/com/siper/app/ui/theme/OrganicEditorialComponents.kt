@@ -67,10 +67,10 @@ fun OrganicPrimaryButton(
         enabled = enabled,
         shape = OrganicEditorialShapeTokens.button,
         colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor ?: MaterialTheme.colorScheme.primary,
+            containerColor = containerColor ?: siperColors.text,
             contentColor = contentColor ?: MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = (containerColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.38f),
-            disabledContentColor = (contentColor ?: MaterialTheme.colorScheme.onPrimary).copy(alpha = 0.62f),
+            disabledContainerColor = siperColors.surface,
+            disabledContentColor = siperColors.muted,
         ),
         contentPadding = PaddingValues(
             horizontal = OrganicEditorialSpacing.xl,
@@ -108,11 +108,11 @@ fun OrganicSecondaryButton(
         shape = OrganicEditorialShapeTokens.button,
         border = BorderStroke(
             width = 1.dp,
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            color = if (enabled) siperColors.muted else MaterialTheme.colorScheme.outline,
         ),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.primary,
+            contentColor = siperColors.text,
             disabledContainerColor = MaterialTheme.colorScheme.surface,
             disabledContentColor = MaterialTheme.colorScheme.outline,
         ),

@@ -1,7 +1,9 @@
 package com.siper.app.ui
 
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.siper.app.data.LinkResult
@@ -154,6 +156,7 @@ private fun HomePreview() {
             onSettings = {},
             onLogout = {},
             onRecordingPicked = {},
+            onLookup = {},
             onTrustNumber = { _, _ -> },
             onAddContact = { _, _, _ -> },
             onDeleteContact = {},
@@ -225,6 +228,7 @@ private fun CallAnalysisPreview() {
             onOpenCall = {},
             onPickRecording = {},
             loading = false,
+            onLookup = {},
             onBack = {},
             padding = previewPadding,
         )
@@ -264,6 +268,7 @@ private fun HistoryPreview() {
 private fun ProfilePreview() {
     SiperTheme {
         ProfileScreen(
+            onPermissionDenied = {},
             state = previewState.copy(contacts = previewContacts),
             onOpenContacts = {},
             onTrustedNumbers = {},
@@ -340,3 +345,126 @@ private fun SmallScreenLargeFontPreview() {
         )
     }
 }
+@Composable
+private fun ScreenReview(dark: Boolean, page: Int) {
+    SiperTheme(dark) {
+        SystemBarIcons(!dark,!dark)
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.statusBarsPadding().navigationBarsPadding()) {
+                if(page!=10) Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp)) {
+                    SiperBrand()
+                }
+                Box(Modifier.weight(1f)) {
+                    when(page) {
+                        0 -> AnalysisScreen(previewState,{}, {}, {}, {}, {}, {}, emptyList(),previewPadding)
+                        1,5 -> ScanPage(page==5,previewPadding)
+                        2 -> MessageResultScreen(previewMessage,{}, {_,_->},previewPadding)
+                        3 -> CallAnalysisScreen(listOf(previewCall),{}, {}, {},false,{},previewPadding)
+                        4 -> RecordingDialog(android.net.Uri.EMPTY,{}, {})
+                        6 -> CallDialog(previewCall,{}, {_,_->})
+                        7 -> ContactsContent(previewState.copy(contacts=previewContacts),{_,_,_->},{},{},false,Modifier.fillMaxSize())
+                        8 -> HistoryScreen(listOf(previewMessage),listOf(previewCall),{}, {},previewPadding)
+                        9 -> ProfileScreen(previewState.copy(phone="••••1234"),{}, {}, {}, {}, {},previewPadding)
+                        10 -> TrustedNumbersScreen(previewState,{_,_->},{},{},{})
+                        11 -> AppearanceDialog({}, {})
+                        12 -> ProtectionCard({})
+                        13 -> {
+                            var count by remember { mutableIntStateOf(0) }
+                            LaunchedEffect(Unit) {
+                                while(true) {
+                                    kotlinx.coroutines.delay(800)
+                                    count=(count+1)%4
+                                }
+                            }
+                            Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally) {
+                                ShieldLayers(count>0,count>1,count>2)
+                                androidx.compose.material3.Text("İzin animasyonu · Önizleme $count/3")
+                            }
+                        }
+                    }
+                }
+                OrganicBottomNavigation(when(page){7->3;8->2;in 9..12->4;else->1}) {}
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightReview0() = ScreenReview(false,0)
+
+@Composable
+private fun LightReview1() = ScreenReview(false,1)
+
+@Composable
+private fun LightReview2() = ScreenReview(false,2)
+
+@Composable
+private fun LightReview3() = ScreenReview(false,3)
+
+@Composable
+private fun LightReview4() = ScreenReview(false,4)
+
+@Composable
+private fun LightReview5() = ScreenReview(false,5)
+
+@Composable
+private fun LightReview6() = ScreenReview(false,6)
+
+@Composable
+private fun LightReview7() = ScreenReview(false,7)
+
+@Composable
+private fun LightReview8() = ScreenReview(false,8)
+
+@Composable
+private fun LightReview9() = ScreenReview(false,9)
+
+@Composable
+private fun LightReview10() = ScreenReview(false,10)
+
+@Composable
+private fun LightReview11() = ScreenReview(false,11)
+
+@Composable
+private fun LightReview12() = ScreenReview(false,12)
+
+@Composable
+private fun DarkReview0() = ScreenReview(true,0)
+
+@Composable
+private fun DarkReview1() = ScreenReview(true,1)
+
+@Composable
+private fun DarkReview2() = ScreenReview(true,2)
+
+@Composable
+private fun DarkReview3() = ScreenReview(true,3)
+
+@Composable
+private fun DarkReview4() = ScreenReview(true,4)
+
+@Composable
+private fun DarkReview5() = ScreenReview(true,5)
+
+@Composable
+private fun DarkReview6() = ScreenReview(true,6)
+
+@Composable
+private fun DarkReview7() = ScreenReview(true,7)
+
+@Composable
+private fun DarkReview8() = ScreenReview(true,8)
+
+@Composable
+private fun DarkReview9() = ScreenReview(true,9)
+
+@Composable
+private fun DarkReview10() = ScreenReview(true,10)
+
+@Composable
+private fun DarkReview11() = ScreenReview(true,11)
+
+@Composable
+private fun DarkReview12() = ScreenReview(true,12)
+@Composable private fun LightReview13() = ScreenReview(false,13)
+@Composable private fun DarkReview13() = ScreenReview(true,13)

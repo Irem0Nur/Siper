@@ -35,6 +35,10 @@ class SmsReceiver : BroadcastReceiver() {
             try {
                 val message = app.repository.analyzeIncoming(sender, body, System.currentTimeMillis())
                 if (message != null && message.isWarning) Notifier.showSmsWarning(app, message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Leave failed messages eligible for the next inbox scan.
             } finally {
                 pending.finish()
             }

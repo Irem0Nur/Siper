@@ -20,7 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.siper.app.R
@@ -97,12 +97,15 @@ fun SiperMainShell(
     onTrustedNumbers: () -> Unit,
     onRecordingPicked: (Uri?) -> Unit,
     onOpenCall: (Long?) -> Unit,
+    onLookup: (String) -> Unit,
     onTrustNumber: (String, String) -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
     onAddContact: (String, String, String) -> Unit,
     onDeleteContact: (TrustedContact) -> Unit,
     onDismissMessages: () -> Unit,
+    onRetryContacts: () -> Unit = {},
+    onDeveloperSettings: () -> Unit = {},
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(MainTab.PROTECTION.ordinal) }
     var showCallAnalysis by rememberSaveable { mutableStateOf(false) }
@@ -129,6 +132,15 @@ fun SiperMainShell(
             if (!home) Column {
                 TopAppBar(
                     title = { SiperBrand() },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            when {
+                                openMessage != null -> onOpenMessage(null)
+                                showCallAnalysis -> showCallAnalysis = false
+                                else -> selectedTab = MainTab.PROTECTION.ordinal
+                            }
+                        }) { Text("←",fontSize=26.sp,modifier=Modifier.semantics { contentDescription = "Geri" }) }
+                    },
                     actions = {
                         IconButton(onClick = onSettings) {
                             Icon(
@@ -165,6 +177,7 @@ fun SiperMainShell(
         Box(modifier = Modifier.fillMaxSize()) {
             if (!home) OrganicBackground()
             when {
+                state.busyText != null && openMessage == null && state.openCallId == null -> ScanPage(true,padding)
                 openMessage != null -> {
                     key(openMessage.id) {
                         OrganicEditorialEnter(visible = true) {
@@ -186,6 +199,7 @@ fun SiperMainShell(
                                 onOpenCall = onOpenCall,
                                 onPickRecording = pickRecording,
                                 loading = state.loading,
+                                onLookup = onLookup,
                                 padding = padding,
                             )
                         }
@@ -228,6 +242,7 @@ fun SiperMainShell(
                                     padding = padding,
                                 )
                                 MainTab.CIRCLE -> ContactsContent(
+                                    onRetry = onRetryContacts,
                                     state = state,
                                     onAdd = onAddContact,
                                     onDelete = onDeleteContact,
@@ -239,8 +254,10 @@ fun SiperMainShell(
                                     state = state,
                                     onOpenContacts = onOpenContacts,
                                     onTrustedNumbers = onTrustedNumbers,
+                                    onPermissionDenied = onPermissionDenied,
                                     onSettings = onSettings,
                                     onLogout = onLogout,
+                                    onDeveloperSettings = onDeveloperSettings,
                                     padding = padding,
                                 )
                             }
@@ -296,7 +313,7 @@ private fun HomeNavigation(onSelected: (Int) -> Unit) {
 }
 
 @Composable
-private fun OrganicBottomNavigation(
+internal fun OrganicBottomNavigation(
     selectedTab: Int,
     onSelected: (Int) -> Unit,
 ) {

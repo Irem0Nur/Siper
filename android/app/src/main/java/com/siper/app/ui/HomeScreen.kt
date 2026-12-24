@@ -232,13 +232,30 @@ fun HomeScreen(
 
 /** Asks who made the recorded call before the recording is sent (US-08). */
 @Composable
-internal fun RecordingDialog(onSend: (String) -> Unit, onCancel: () -> Unit) {
-    var number by rememberSaveable { mutableStateOf("") }
+internal fun RecordingDialog(uri: Uri, onSend: (String) -> Unit, onCancel: () -> Unit) {
+    var number by rememberSaveable(uri) { mutableStateOf("") }
+    var consent by rememberSaveable(uri) { mutableStateOf(false) }
+    val resolver = LocalContext.current.contentResolver
+    var file by remember(uri) { mutableStateOf("Ses kaydı") }
+    androidx.compose.runtime.LaunchedEffect(uri) {
+        file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { resolver.query(uri,arrayOf("_display_name","_size"),null,null,null)?.use {
+                if(it.moveToFirst()) it.getString(0) + if(it.isNull(1)) "" else " · ${it.getLong(1)/1024} KB" else null
+            } }.getOrNull() ?: "Ses kaydı"
+        }
+    }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Görüşme kaydını kontrol et") },
+        containerColor = siperColors.background,
+        title = { Text("Ses kaydı analizi",fontFamily=EditorialSerif) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Studio("",4)
+                Text(file,fontWeight=FontWeight.Bold)
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(consent,{consent=it})
+                    Text("Kaydı analiz için göndermeyi onaylıyorum.")
+                }
                 Text(
                     "Sizi arayan numarayı biliyorsanız yazın; şikayet kayıtları da kontrol edilir. Bilmiyorsanız boş bırakın.",
                     style = MaterialTheme.typography.bodySmall,
@@ -255,7 +272,7 @@ internal fun RecordingDialog(onSend: (String) -> Unit, onCancel: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSend(number) }) { Text("Gönder") } },
+        confirmButton = { TextButton(enabled = consent, onClick = { onSend(number) }) { Text("Gönder") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Vazgeç") } },
     )
 }
@@ -263,22 +280,15 @@ internal fun RecordingDialog(onSend: (String) -> Unit, onCancel: () -> Unit) {
 /** A checked call with its reasons; a recorded call also shows its transcript (US-07, US-08, US-11). */
 @Composable
 internal fun CallDialog(call: StoredCall, onDismiss: () -> Unit, onTrust: (String, String) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OrganicRiskLabel(call.riskLevel)
-                if (call.riskLevel.uppercase() != "UNKNOWN") {
-                    Spacer(Modifier.width(8.dp))
-                    Text("Risk puanı ${call.riskScore}", style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+    androidx.compose.ui.window.Dialog(onDismissRequest=onDismiss,
+        properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+        Surface(Modifier.fillMaxSize(),color=siperColors.background) {
+            Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick=onDismiss) { Text("←  Geri") }
+                Studio("Arama ayrıntıları",5)
+                Verdict(call.riskLevel,call.riskScore,call.reasons)
+                Text(android.text.format.DateFormat.format("dd MMM yyyy HH:mm",call.receivedAt).toString())
                 Text("Arayan: ${call.number.ifBlank { "bilinmiyor" }}", style = MaterialTheme.typography.labelLarge)
                 if (call.isRecording) {
                     val length = call.durationSeconds?.let { "${it.toInt() / 60} dk ${it.toInt() % 60} sn" } ?: "?"
@@ -297,12 +307,11 @@ internal fun CallDialog(call: StoredCall, onDismiss: () -> Unit, onTrust: (Strin
                     Text(call.transcript.orEmpty().ifBlank { "(Anlaşılır bir konuşma bulunamadı.)" }, style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()
-                call.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                 if (looksLikePhone(call.number)) TrustNumberRow(call.number, onTrust)
+                OrganicSecondaryButton(text="Kapat",onClick=onDismiss,modifier=Modifier.fillMaxWidth())
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
-    )
+        }
+    }
 }
 
 /** "Trust this number" with a short name, shown in message and call details (US-04). */
@@ -477,7 +486,7 @@ private fun StatCell(value: String, label: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun ProtectionCard(onPermissionDenied: (String) -> Unit) {
+internal fun ProtectionCard(onPermissionDenied: (String) -> Unit) {
     if (LocalInspectionMode.current) {
         PreviewProtectionCard()
     } else {
@@ -559,15 +568,15 @@ private fun LiveProtectionCard(onPermissionDenied: (String) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(OrganicEditorialSpacing.lg),
         ) {
-            ProtectionSymbol(size = 180.dp)
+            ShieldLayers(smsOk,notificationsOk,callOk)
             Text(
-                text = if (allOk) "Koruma açık" else "Koruma tam değil",
+                text = if (allOk) "İzinler tamam" else "Eksik izinler var",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
             Text(
                 text = if (allOk) {
-                    "SMS, bildirim ve arama kontrolü cihazda aktif."
+                    "İzinler verildi. Tüm riskler tespit edilemeyebilir."
                 } else {
                     "Gerekli izinleri tamamladığınızda koruma katmanları aktif olur."
                 },
@@ -620,7 +629,7 @@ private fun StatusRow(label: String, ok: Boolean) {
         )
         Spacer(Modifier.width(OrganicEditorialSpacing.md))
         Text(
-            text = label,
+            text = label + if (ok) " · Açık" else " · Kapalı",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -756,7 +765,7 @@ internal fun MessageDialog(message: StoredMessage, onDismiss: () -> Unit) {
                 RiskBadge(message)
                 Spacer(Modifier.width(OrganicEditorialSpacing.sm))
                 Text(
-                    text = "Risk puanı ${message.riskScore}",
+                    text = if (message.riskLevel == "UNKNOWN" || message.riskScore == null) "Risk bilinmiyor" else "Risk puanı ${message.riskScore}",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
