@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         openMessageFrom(intent)
         openNotificationFrom(intent)
+        if (savedInstanceState == null) receiveSharedRecording(intent)
         setContent {
             var dark by remember { mutableStateOf(initialDark) }
             SiperTheme(dark) {
@@ -80,7 +81,8 @@ class MainActivity : ComponentActivity() {
                 var opening by remember {
                     mutableStateOf(
                         savedInstanceState == null && ValueAnimator.areAnimatorsEnabled() &&
-                            state.openMessageId == null && state.pendingNotificationId == null
+                            state.openMessageId == null && state.pendingNotificationId == null &&
+                            state.pendingRecording == null
                     )
                 }
                 val revealScreen = remember { mutableStateOf(!opening) }
@@ -113,6 +115,16 @@ class MainActivity : ComponentActivity() {
                                         onDismissMessages = viewModel::dismissMessages,
                                     )
                                 }
+                                Screen.TRUSTED -> {
+                                    BackHandler { viewModel.backToHome() }
+                                    TrustedNumbersScreen(
+                                        state = state,
+                                        onAdd = viewModel::addTrustedNumber,
+                                        onDelete = viewModel::deleteTrustedNumber,
+                                        onBack = viewModel::backToHome,
+                                        onDismissMessages = viewModel::dismissMessages,
+                                    )
+                                }
                                 Screen.HOME -> SiperMainShell(
                                     state = state,
                                     messages = messages,
@@ -122,6 +134,10 @@ class MainActivity : ComponentActivity() {
                                     onPermissionDenied = viewModel::permissionDenied,
                                     onOpenMessage = viewModel::openMessage,
                                     onOpenContacts = viewModel::openContacts,
+                                    onTrustedNumbers = viewModel::openTrustedNumbers,
+                                    onRecordingPicked = viewModel::onRecordingPicked,
+                                    onOpenCall = viewModel::openCall,
+                                    onTrustNumber = viewModel::trustNumber,
                                     onSettings = { showSettings = true },
                                     onLogout = viewModel::logout,
                                     onAddContact = viewModel::addContact,
@@ -135,6 +151,15 @@ class MainActivity : ComponentActivity() {
                                 onReveal = { revealScreen.value = true },
                                 onFinished = { opening = false },
                             )
+                        }
+                    }
+                }
+                if (state.screen == Screen.HOME) {
+                    if (state.pendingRecording != null) {
+                        RecordingDialog(onSend = viewModel::sendRecording, onCancel = viewModel::cancelRecording)
+                    } else {
+                        calls.firstOrNull { it.id == state.openCallId }?.let { call ->
+                            CallDialog(call, onDismiss = { viewModel.openCall(null) }, onTrust = viewModel::trustNumber)
                         }
                     }
                 }
@@ -164,6 +189,19 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         openMessageFrom(intent)
         openNotificationFrom(intent)
+        receiveSharedRecording(intent)
+    }
+
+    /** US-08: a recording shared from the phone's call recorder ("Share → Siper"). */
+    private fun receiveSharedRecording(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val uri = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        viewModel.onRecordingPicked(uri)
     }
 
     /** A tap on a warning notification opens that message. */

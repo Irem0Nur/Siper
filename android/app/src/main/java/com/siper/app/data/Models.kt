@@ -42,6 +42,21 @@ data class TrustedContact(
     }
 }
 
+/** A number the subscriber trusts (US-04): its SMS and calls are always low risk. */
+data class TrustedNumber(
+    val numberId: Long,
+    val phoneNumber: String,
+    val label: String,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = TrustedNumber(
+            numberId = o.getLong("numberId"),
+            phoneNumber = o.getString("phoneNumber"),
+            label = o.getString("label"),
+        )
+    }
+}
+
 /** Result of checking one link in an SMS (US-06). */
 data class LinkResult(val url: String, val host: String, val verdict: String, val reason: String) {
     val isDangerous get() = verdict == "PHISHING" || verdict == "SUSPICIOUS"
@@ -96,7 +111,11 @@ data class StoredMessage(
     }
 }
 
-/** An incoming call that Siper checked (US-07), kept on the phone. */
+/**
+ * A call that Siper checked, kept on the phone: an incoming call screened by
+ * number (US-07) or a recorded call turned into text (US-08), which also has a
+ * transcript, a length and the fraud scenarios it matched (US-11).
+ */
 data class StoredCall(
     val id: Long,
     val number: String,
@@ -104,13 +123,22 @@ data class StoredCall(
     val riskLevel: String, // LOW, MEDIUM, HIGH, or UNKNOWN when the server could not be reached
     val riskScore: Int,
     val reasons: List<String>,
+    val transcript: String? = null,
+    val durationSeconds: Double? = null,
+    val processingSeconds: Double? = null,
+    val scenarios: List<String> = emptyList(),
 ) {
     val isWarning get() = riskLevel == "MEDIUM" || riskLevel == "HIGH"
+    val isRecording get() = transcript != null
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("number", number).put("receivedAt", receivedAt)
         .put("riskLevel", riskLevel).put("riskScore", riskScore)
         .put("reasons", JSONArray(reasons))
+        .put("transcript", transcript ?: JSONObject.NULL)
+        .put("durationSeconds", durationSeconds ?: JSONObject.NULL)
+        .put("processingSeconds", processingSeconds ?: JSONObject.NULL)
+        .put("scenarios", JSONArray(scenarios))
 
     companion object {
         fun fromJson(o: JSONObject) = StoredCall(
@@ -120,6 +148,10 @@ data class StoredCall(
             riskLevel = o.getString("riskLevel"),
             riskScore = o.optInt("riskScore"),
             reasons = o.optJSONArray("reasons").strings(),
+            transcript = if (o.isNull("transcript")) null else o.optString("transcript"),
+            durationSeconds = if (o.isNull("durationSeconds")) null else o.optDouble("durationSeconds"),
+            processingSeconds = if (o.isNull("processingSeconds")) null else o.optDouble("processingSeconds"),
+            scenarios = o.optJSONArray("scenarios").strings(),
         )
     }
 }

@@ -44,6 +44,9 @@ WELL_KNOWN_DOMAINS = {
     "x.com", "twitter.com", "linkedin.com", "spotify.com", "trendyol.com",
     "hepsiburada.com", "edu.tr", "github.com", "zoom.us", "meet.google.com",
 }
+# US-19: short-link domains that well-known companies use in their own SMS.
+# More can be listed in data/known_short_links.txt.
+KNOWN_SHORT_LINKS = {"hb.biz", "ty.gl", "tgo.gl"}
 TWO_LEVEL_SUFFIXES = {"com.tr", "gov.tr", "org.tr", "net.tr", "edu.tr", "bel.tr", "co.uk"}
 
 
@@ -69,10 +72,27 @@ def extract_links(text: str) -> list[str]:
 
 
 def _host(url: str) -> str:
+    """Safely extract and normalize the hostname."""
+    if not url or not isinstance(url, str):
+        return ""
+
+    url = url.strip()
+
     if not re.match(r"(?i)^https?://", url):
         url = "http://" + url
-    return (urlsplit(url).hostname or "").lower().strip(".")
 
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+
+        if not host:
+            return ""
+
+        # Normalize Unicode domain names.
+        return host.encode("idna").decode("ascii")
+
+    except (ValueError, UnicodeError):
+        return ""
 
 def registrable_domain(host: str) -> str:
     parts = host.split(".")
@@ -88,23 +108,19 @@ def _matches(host: str, domains: set[str]) -> bool:
 class LinkChecker:
     """Checks links against a phishing list plus simple warning signs."""
 
-    def __init__(self, phishing_domains: set[str] | None = None):
+    def __init__(self, phishing_domains: set[str] | None = None, known_short_links: set[str] | None = None):
         self.phishing_domains = {d.lower().strip() for d in (phishing_domains or set()) if d.strip()}
+        self.known_short_links = KNOWN_SHORT_LINKS | {d.lower().strip() for d in (known_short_links or set())}
 
     @classmethod
-    def from_files(cls, *paths: Path) -> "LinkChecker":
+    def from_files(cls, *paths: Path, known_short_links: Path | None = None) -> "LinkChecker":
         """Read one domain or URL per line from each file that exists."""
         domains: set[str] = set()
         for path in paths:
-            if not path.exists():
-                continue
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                line = line.strip()
-                if line and not line.startswith("#"):
-                    domains.add(_host(line) or line.lower())
-        return cls(domains)
+            domains |= _read_domains(path)
+        return cls(domains, _read_domains(known_short_links) if known_short_links else set())
 
-    def check(self, url: str) -> LinkVerdict:
+    def check(self, url: str, sender: str | None = None) -> LinkVerdict:
         host = _host(url)
         if not host:
             return LinkVerdict(url, host, "UNKNOWN", "Bağlantı adresi okunamadı.")
@@ -114,6 +130,12 @@ class LinkChecker:
             return LinkVerdict(url, host, "SAFE", "Resmi kurum adresi.")
         if _matches(host, WELL_KNOWN_DOMAINS):
             return LinkVerdict(url, host, "SAFE", "Tanınmış, yaygın kullanılan bir site.")
+        if _matches(host, self.known_short_links):
+            return LinkVerdict(url, host, "SAFE", "Tanınmış bir firmanın kısa bağlantı adresi.")
+        brand = sender_brand(sender)
+        if brand and host.split(".")[0].replace("-", "") == brand:
+            # US-19: e.g. obilet.go.link in an SMS from the header "obilet.com".
+            return LinkVerdict(url, host, "UNKNOWN", f"Bağlantı, mesajı gönderen firmanın adını taşıyor ({brand}).")
         try:
             ipaddress.ip_address(host)
             return LinkVerdict(url, host, "SUSPICIOUS", "Alan adı yerine çıplak IP adresi kullanılmış.")
@@ -133,5 +155,32 @@ class LinkChecker:
             return LinkVerdict(url, host, "SUSPICIOUS", "Dolandırıcılıkta sık kullanılan bir alan adı uzantısı.")
         return LinkVerdict(url, host, "UNKNOWN", "Bilinen bir tehdit bulunmadı.")
 
-    def check_text(self, text: str) -> list[LinkVerdict]:
-        return [self.check(u) for u in extract_links(text)]
+    def check_text(self, text: str, sender: str | None = None) -> list[LinkVerdict]:
+        return [self.check(u, sender) for u in extract_links(text)]
+
+
+def _read_domains(path: Path) -> set[str]:
+    if not path.exists():
+        return set()
+    domains = set()
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            domains.add(_host(line) or line.lower())
+    return domains
+
+
+def sender_brand(sender: str | None) -> str | None:
+    """The company name in a registered SMS header: "obilet.com" -> "obilet".
+
+    Only headers (names with letters) count, and only names of 4+ letters, so a
+    phone number or a short code never makes a link look trusted.
+    """
+    if not sender or not any(c.isalpha() for c in sender):
+        return None
+    name = sender.lower().strip()
+    for suffix in (".com.tr", ".com", ".net", ".org", ".tr"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+    name = "".join(c for c in name if c.isalnum())
+    return name if len(name) >= 4 else None

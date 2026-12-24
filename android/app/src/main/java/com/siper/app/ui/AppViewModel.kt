@@ -12,6 +12,8 @@ import com.siper.app.data.PhoneNumbers
 import com.siper.app.data.StoredCall
 import com.siper.app.data.StoredMessage
 import com.siper.app.data.TrustedContact
+import com.siper.app.data.TrustedNumber
+import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class Screen { PHONE, CODE, CONTACTS, HOME }
+enum class Screen { PHONE, CODE, CONTACTS, HOME, TRUSTED }
 
 data class UiState(
     val screen: Screen,
@@ -37,6 +39,12 @@ data class UiState(
     val serverUrl: String = "",
     val openMessageId: Long? = null,
     val pendingNotificationId: String? = null,
+    val openCallId: Long? = null,
+    val trustedNumbers: List<TrustedNumber> = emptyList(),
+    /** A recording the user picked or shared, waiting for the caller number (US-08). */
+    val pendingRecording: Uri? = null,
+    /** Shown while a long task runs, e.g. while a recording is turned into text. */
+    val busyText: String? = null,
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -78,7 +86,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: org.json.JSONException) {
                 _state.update { it.copy(error = "Sunucudan beklenmeyen yanıt geldi. Sunucu adresini kontrol edin.") }
             } finally {
-                _state.update { it.copy(loading = false) }
+                _state.update { it.copy(loading = false, busyText = null) }
             }
         }
     }
@@ -204,6 +212,69 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 // Server unreachable: the manual scan button shows the error.
             }
         }
+    }
+
+    // ---------- US-04: trusted numbers ----------
+    fun openTrustedNumbers() {
+        _state.update { it.copy(screen = Screen.TRUSTED) }
+        launchTask {
+            val numbers = repository.trustedNumbers()
+            _state.update { it.copy(trustedNumbers = numbers) }
+        }
+    }
+
+    fun addTrustedNumber(phoneInput: String, label: String) {
+        val phone = PhoneNumbers.normalize(phoneInput)
+        when {
+            phone == null -> _state.update { it.copy(error = "Telefon numarası geçersiz.") }
+            label.isBlank() -> _state.update { it.copy(error = "Bu numara kimin? Kısa bir ad yazın.") }
+            else -> launchTask {
+                repository.addTrustedNumber(phone, label.trim().take(40))
+                val numbers = repository.trustedNumbers()
+                _state.update { it.copy(trustedNumbers = numbers, info = "${label.trim()} güvenilir numaralara eklendi.") }
+            }
+        }
+    }
+
+    fun deleteTrustedNumber(number: TrustedNumber) = launchTask {
+        repository.deleteTrustedNumber(number.numberId)
+        val numbers = repository.trustedNumbers()
+        _state.update { it.copy(trustedNumbers = numbers) }
+    }
+
+    // ---------- US-08: recorded calls ----------
+    fun onRecordingPicked(uri: Uri?) {
+        if (uri == null) return
+        if (!repository.isLoggedIn) {
+            _state.update { it.copy(error = "Kaydı kontrol etmek için önce giriş yapın.") }
+            return
+        }
+        _state.update { it.copy(pendingRecording = uri, screen = if (store.setupComplete) Screen.HOME else it.screen) }
+    }
+
+    fun cancelRecording() = _state.update { it.copy(pendingRecording = null) }
+
+    fun sendRecording(callerNumberInput: String) {
+        val uri = _state.value.pendingRecording ?: return
+        val callerNumber = if (callerNumberInput.isBlank()) "" else PhoneNumbers.normalize(callerNumberInput)
+        if (callerNumber == null) {
+            _state.update { it.copy(error = "Arayan numara geçersiz; boş bırakabilirsiniz.") }
+            return
+        }
+        _state.update { it.copy(pendingRecording = null) }
+        launchTask {
+            _state.update { it.copy(busyText = "Kayıt metne çevriliyor. Kaydın uzunluğuna göre 1-2 dakika sürebilir.") }
+            val call = repository.analyzeRecording(getApplication<Application>(), uri, callerNumber)
+            _state.update { it.copy(openCallId = call.id) }
+        }
+    }
+
+    fun openCall(id: Long?) = _state.update { it.copy(openCallId = id) }
+
+    /** From a message or call dialog: "trust this number" (US-04). */
+    fun trustNumber(phone: String, label: String) {
+        addTrustedNumber(phone, label)
+        _state.update { it.copy(openCallId = null, openMessageId = null) }
     }
 
     fun permissionDenied(what: String) = _state.update { it.copy(error = "$what izni verilmediği için yapılamadı.") }

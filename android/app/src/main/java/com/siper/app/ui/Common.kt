@@ -18,6 +18,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -111,7 +112,19 @@ fun SiperScaffold(
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(padding))
             }
 
+            state.busyText?.let { BusyMessage(it, Modifier.align(Alignment.BottomCenter)) }
         }
+    }
+}
+
+@Composable
+internal fun BusyMessage(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.inverseSurface,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.padding(16.dp).fillMaxWidth(),
+    ) {
+        Text(text, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(16.dp))
     }
 }
 

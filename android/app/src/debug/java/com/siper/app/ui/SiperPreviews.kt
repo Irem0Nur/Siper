@@ -148,9 +148,13 @@ private fun HomePreview() {
             onScanInbox = {},
             onPermissionDenied = {},
             onOpenMessage = {},
+            onOpenCall = {},
             onOpenContacts = {},
+            onTrustedNumbers = {},
             onSettings = {},
             onLogout = {},
+            onRecordingPicked = {},
+            onTrustNumber = { _, _ -> },
             onAddContact = { _, _, _ -> },
             onDeleteContact = {},
             onDismissMessages = {},
@@ -169,6 +173,7 @@ private fun MessageAnalysisPreview() {
             onPermissionDenied = {},
             onOpenHistory = {},
             onOpenCallAnalysis = {},
+            onPickRecording = {},
             calls = listOf(previewCall),
             padding = previewPadding,
         )
@@ -205,6 +210,7 @@ private fun RiskResultPreview(message: StoredMessage) {
         MessageResultScreen(
             message = message,
             onClose = {},
+            onTrustNumber = { _, _ -> },
             padding = previewPadding,
         )
     }
@@ -216,6 +222,9 @@ private fun CallAnalysisPreview() {
     SiperTheme {
         CallAnalysisScreen(
             calls = listOf(previewCall),
+            onOpenCall = {},
+            onPickRecording = {},
+            loading = false,
             onBack = {},
             padding = previewPadding,
         )
@@ -244,6 +253,7 @@ private fun HistoryPreview() {
             messages = listOf(previewMessage),
             calls = listOf(previewCall),
             onOpenMessage = {},
+            onOpenCall = {},
             padding = previewPadding,
         )
     }
@@ -256,6 +266,7 @@ private fun ProfilePreview() {
         ProfileScreen(
             state = previewState.copy(contacts = previewContacts),
             onOpenContacts = {},
+            onTrustedNumbers = {},
             onSettings = {},
             onLogout = {},
             padding = previewPadding,
@@ -274,6 +285,7 @@ private fun LoadingPreview() {
             onPermissionDenied = {},
             onOpenHistory = {},
             onOpenCallAnalysis = {},
+            onPickRecording = {},
             calls = emptyList(),
             padding = previewPadding,
         )
@@ -288,6 +300,7 @@ private fun EmptyHistoryPreview() {
             messages = emptyList(),
             calls = emptyList(),
             onOpenMessage = {},
+            onOpenCall = {},
             padding = previewPadding,
         )
     }
@@ -322,6 +335,7 @@ private fun SmallScreenLargeFontPreview() {
         MessageResultScreen(
             message = previewMessage,
             onClose = {},
+            onTrustNumber = { _, _ -> },
             padding = previewPadding,
         )
     }

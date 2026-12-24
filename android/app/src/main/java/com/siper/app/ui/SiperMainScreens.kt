@@ -67,6 +67,7 @@ import com.siper.app.ui.theme.riskPalette
 fun AnalysisScreen(
     state: UiState,
     onTestSms: (String) -> Unit,
+    onPickRecording: () -> Unit,
     onScanInbox: () -> Unit,
     onPermissionDenied: (String) -> Unit,
     onOpenHistory: () -> Unit,
@@ -188,7 +189,6 @@ fun AnalysisScreen(
                     OrganicSecondaryButton(
                         text = "Arama sonuçlarını gör",
                         onClick = onOpenCallAnalysis,
-                        enabled = calls.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -216,14 +216,14 @@ fun AnalysisScreen(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "Bu aşamada ses analizi desteklenmiyor. İşlev hazır olduğunda burada aktif hale getirilecek.",
+                        text = "Görüşme kaydını seçin veya kayıt uygulamasından Siper ile paylaşın. Gönderdiğiniz kayıt metne çevrilip dolandırıcılık senaryolarıyla karşılaştırılır.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OrganicSecondaryButton(
-                        text = "Ses analizi (yakında)",
-                        onClick = {},
-                        enabled = false,
+                        text = "Kayıt seç",
+                        onClick = onPickRecording,
+                        enabled = !state.loading,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -237,6 +237,7 @@ fun HistoryScreen(
     messages: List<StoredMessage>,
     calls: List<StoredCall>,
     onOpenMessage: (Long?) -> Unit,
+    onOpenCall: (Long?) -> Unit,
     padding: PaddingValues,
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf("Tümü") }
@@ -301,7 +302,7 @@ fun HistoryScreen(
             }
         }
         items(calls, key = { "history-call-${it.id}" }) { call ->
-            CallCard(call)
+            CallCard(call) { onOpenCall(call.id) }
         }
         }
     }
@@ -311,6 +312,7 @@ fun HistoryScreen(
 fun MessageResultScreen(
     message: StoredMessage,
     onClose: () -> Unit,
+    onTrustNumber: (String, String) -> Unit,
     padding: PaddingValues,
 ) {
     val context = LocalContext.current
@@ -368,6 +370,7 @@ fun MessageResultScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (looksLikePhone(message.sender)) TrustNumberRow(message.sender, onTrustNumber)
             }
         }
 
@@ -557,6 +560,9 @@ private fun LinkResultCard(
 fun CallAnalysisScreen(
     calls: List<StoredCall>,
     onBack: () -> Unit,
+    onOpenCall: (Long?) -> Unit,
+    onPickRecording: () -> Unit,
+    loading: Boolean,
     padding: PaddingValues,
 ) {
     val latest = calls.firstOrNull()
@@ -589,6 +595,14 @@ fun CallAnalysisScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+        item {
+            OrganicSecondaryButton(
+                text = "Görüşme kaydı seç",
+                onClick = onPickRecording,
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         if (latest == null) {
             item {
@@ -630,6 +644,9 @@ fun CallAnalysisScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = palette.onContainer,
                             )
+                            TextButton(onClick = { onOpenCall(latest.id) }) {
+                                Text("Arama ayrıntıları", color = palette.onContainer)
+                            }
                         }
                     }
                 }
@@ -673,7 +690,7 @@ fun CallAnalysisScreen(
                 )
             }
             items(calls.drop(1), key = { "call-analysis-${it.id}" }) { call ->
-                CallCard(call)
+                CallCard(call) { onOpenCall(call.id) }
             }
         }
     }
@@ -699,6 +716,7 @@ private fun openUrl(context: Context, url: String) {
 fun ProfileScreen(
     state: UiState,
     onOpenContacts: () -> Unit,
+    onTrustedNumbers: () -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
     padding: PaddingValues,
@@ -753,6 +771,13 @@ fun ProfileScreen(
             OrganicPrimaryButton(
                 text = "Güvenilir kişileri yönet",
                 onClick = onOpenContacts,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            OrganicSecondaryButton(
+                text = "Güvenilir numaralar",
+                onClick = onTrustedNumbers,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

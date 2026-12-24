@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -102,6 +103,7 @@ fun HomeScreen(
     onOpenCircle: () -> Unit,
     onPermissionDenied: (String) -> Unit,
     onOpenMessage: (Long?) -> Unit,
+    onOpenCall: (Long?) -> Unit,
     padding: PaddingValues,
     onSettings: () -> Unit,
 ) {
@@ -222,11 +224,108 @@ fun HomeScreen(
             MessageCard(message, onClick = { onOpenMessage(message.id) })
         }
         items(warningCalls.take(3), key = { "warning-call-${it.id}" }) { call ->
-            CallCard(call)
+            CallCard(call) { onOpenCall(call.id) }
         }
     }
 
 }
+
+/** Asks who made the recorded call before the recording is sent (US-08). */
+@Composable
+internal fun RecordingDialog(onSend: (String) -> Unit, onCancel: () -> Unit) {
+    var number by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Görüşme kaydını kontrol et") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Sizi arayan numarayı biliyorsanız yazın; şikayet kayıtları da kontrol edilir. Bilmiyorsanız boş bırakın.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = number,
+                    onValueChange = { number = it },
+                    label = { Text("Arayan numara (isteğe bağlı)") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSend(number) }) { Text("Gönder") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Vazgeç") } },
+    )
+}
+
+/** A checked call with its reasons; a recorded call also shows its transcript (US-07, US-08, US-11). */
+@Composable
+internal fun CallDialog(call: StoredCall, onDismiss: () -> Unit, onTrust: (String, String) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OrganicRiskLabel(call.riskLevel)
+                if (call.riskLevel.uppercase() != "UNKNOWN") {
+                    Spacer(Modifier.width(8.dp))
+                    Text("Risk puanı ${call.riskScore}", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Arayan: ${call.number.ifBlank { "bilinmiyor" }}", style = MaterialTheme.typography.labelLarge)
+                if (call.isRecording) {
+                    val length = call.durationSeconds?.let { "${it.toInt() / 60} dk ${it.toInt() % 60} sn" } ?: "?"
+                    val took = call.processingSeconds?.let { " · metne çevirme ${it.toInt()} sn" } ?: ""
+                    Text("Kayıt: $length$took", style = MaterialTheme.typography.bodySmall)
+                    if (call.scenarios.isNotEmpty()) {
+                        Text(
+                            "Benzeyen senaryo: " + call.scenarios.joinToString(", "),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    HorizontalDivider()
+                    Text("Konuşmanın metni", style = MaterialTheme.typography.labelLarge)
+                    Text(call.transcript.orEmpty().ifBlank { "(Anlaşılır bir konuşma bulunamadı.)" }, style = MaterialTheme.typography.bodySmall)
+                }
+                HorizontalDivider()
+                call.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                if (looksLikePhone(call.number)) TrustNumberRow(call.number, onTrust)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
+    )
+}
+
+/** "Trust this number" with a short name, shown in message and call details (US-04). */
+@Composable
+internal fun TrustNumberRow(number: String, onTrust: (String, String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var label by remember { mutableStateOf("") }
+    if (!open) {
+        TextButton(onClick = { open = true }) { Text("Bu numaraya güven") }
+        return
+    }
+    HorizontalDivider()
+    OutlinedTextField(
+        value = label,
+        onValueChange = { label = it },
+        label = { Text("Kimin numarası?") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    TextButton(onClick = { onTrust(number, label) }, enabled = label.isNotBlank()) { Text("Güvenilir numaralara ekle") }
+}
+
+internal fun looksLikePhone(text: String) = text.count(Char::isDigit) >= 10 && text.none(Char::isLetter)
 
 @Composable
 private fun ProtectionHome(
@@ -586,10 +685,10 @@ internal fun MessageCard(message: StoredMessage, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun CallCard(call: StoredCall) {
+internal fun CallCard(call: StoredCall, onClick: () -> Unit) {
     val palette = riskPalette(call.riskLevel)
     OrganicEditorialCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick),
         containerColor = if (call.isWarning) palette.container else siperColors.background,
     ) {
         Column(
@@ -600,7 +699,8 @@ internal fun CallCard(call: StoredCall) {
                 OrganicRiskLabel(call.riskLevel)
                 Spacer(Modifier.width(OrganicEditorialSpacing.sm))
                 Text(
-                    text = call.number.ifBlank { "Gizli numara" },
+                    text = if (call.isRecording) "Kayıt · ${call.number.ifBlank { "Arayan bilinmiyor" }}"
+                    else call.number.ifBlank { "Gizli numara" },
                     color = if (call.isWarning) palette.onContainer else siperColors.text,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f),

@@ -29,3 +29,37 @@ def sign_up(client, phone=PHONE, name="Ayşe Yılmaz"):
 @pytest.fixture
 def auth(client):
     return sign_up(client)
+
+
+class FakeTranscriber:
+    """Stands in for faster-whisper in tests: returns a fixed transcript."""
+
+    available = True
+
+    def __init__(self, text: str = "", duration: float = 42.0):
+        self.text = text
+        self.duration = duration
+        self.calls = 0
+
+    def transcribe(self, audio_path):
+        from siper.transcriber import Transcript
+
+        self.calls += 1
+        assert audio_path.exists() and audio_path.stat().st_size > 0
+        return Transcript(self.text, self.duration, "tr", 0.1)
+
+
+@pytest.fixture
+def fake_transcriber():
+    return FakeTranscriber()
+
+
+@pytest.fixture
+def rec_client(fake_transcriber):
+    """A client whose speech-to-text is the fake transcriber."""
+    return TestClient(create_app(db_path=":memory:", dev_mode=True, transcriber=fake_transcriber))
+
+
+@pytest.fixture
+def rec_auth(rec_client):
+    return sign_up(rec_client)

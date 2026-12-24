@@ -61,6 +61,47 @@ class ApiClient(private val store: LocalStore) {
         )
     }
 
+    // ---------- US-04 ----------
+    suspend fun trustedNumbers(): List<TrustedNumber> =
+        JSONArray(call("GET", "/trusted-numbers")).objects().map(TrustedNumber::fromJson)
+
+    suspend fun addTrustedNumber(phone: String, label: String): TrustedNumber {
+        val body = JSONObject().put("phoneNumber", phone).put("label", label)
+        return TrustedNumber.fromJson(JSONObject(call("POST", "/trusted-numbers", body)))
+    }
+
+    suspend fun deleteTrustedNumber(numberId: Long) {
+        call("DELETE", "/trusted-numbers/$numberId")
+    }
+
+    // ---------- US-08 ----------
+    /**
+     * Uploads a call recording as multipart/form-data. Turning speech into text
+     * takes a while on the server, so the read timeout is long.
+     */
+    suspend fun uploadRecording(audio: ByteArray, fileName: String, mimeType: String, callerNumber: String): JSONObject {
+        val boundary = "SiperBoundary" + System.currentTimeMillis()
+        val out = java.io.ByteArrayOutputStream()
+        fun line(text: String) = out.write((text + "\r\n").toByteArray(Charsets.UTF_8))
+        line("--$boundary")
+        line("Content-Disposition: form-data; name=\"callerNumber\"")
+        line("")
+        line(callerNumber)
+        line("--$boundary")
+        line("Content-Disposition: form-data; name=\"file\"; filename=\"${fileName.replace("\"", "")}\"")
+        line("Content-Type: $mimeType")
+        line("")
+        out.write(audio)
+        line("")
+        line("--$boundary--")
+        val text = call(
+            "POST", "/calls/recording",
+            rawBody = out.toByteArray(), rawContentType = "multipart/form-data; boundary=$boundary",
+            connectTimeoutMs = 5000, readTimeoutMs = 300_000,
+        )
+        return JSONObject(text)
+    }
+
     private suspend fun call(
         method: String,
         path: String,
@@ -68,6 +109,8 @@ class ApiClient(private val store: LocalStore) {
         auth: Boolean = true,
         connectTimeoutMs: Int = 5000,
         readTimeoutMs: Int = 10000,
+        rawBody: ByteArray? = null,
+        rawContentType: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val connection = try {
             URL(store.serverUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
@@ -84,6 +127,11 @@ class ApiClient(private val store: LocalStore) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            } else if (rawBody != null) {
+                connection.doOutput = true
+                connection.setFixedLengthStreamingMode(rawBody.size)
+                connection.setRequestProperty("Content-Type", rawContentType ?: "application/octet-stream")
+                connection.outputStream.use { it.write(rawBody) }
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -103,6 +151,7 @@ class ApiClient(private val store: LocalStore) {
             detail is String -> detail
             code == 422 -> "Girilen bilgiler geçersiz."
             code == 401 -> "Oturumunuz sona erdi; tekrar giriş yapın."
+            code == 413 -> "Kayıt çok büyük; en fazla 25 MB gönderin."
             else -> "Sunucu hatası ($code)."
         }
     }

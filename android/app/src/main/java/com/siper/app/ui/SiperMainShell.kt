@@ -1,5 +1,9 @@
 package com.siper.app.ui
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
@@ -90,6 +94,10 @@ fun SiperMainShell(
     onPermissionDenied: (String) -> Unit,
     onOpenMessage: (Long?) -> Unit,
     onOpenContacts: () -> Unit,
+    onTrustedNumbers: () -> Unit,
+    onRecordingPicked: (Uri?) -> Unit,
+    onOpenCall: (Long?) -> Unit,
+    onTrustNumber: (String, String) -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
     onAddContact: (String, String, String) -> Unit,
@@ -103,6 +111,11 @@ fun SiperMainShell(
     val openMessage = messages.firstOrNull { it.id == state.openMessageId }
     val home = selectedTab == MainTab.PROTECTION.ordinal && !showCallAnalysis && openMessage == null
 
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), onRecordingPicked)
+    val pickRecording = { picker.launch("audio/*") }
+    BackHandler(enabled = showCallAnalysis || openMessage != null) {
+        if (openMessage != null) onOpenMessage(null) else showCallAnalysis = false
+    }
     if (!home) SystemBarIcons(darkStatus = !siperColors.dark, darkNavigation = !siperColors.dark)
     LaunchedEffect(message) {
         if (message != null) {
@@ -158,6 +171,7 @@ fun SiperMainShell(
                             MessageResultScreen(
                                 message = openMessage,
                                 onClose = { onOpenMessage(null) },
+                                onTrustNumber = onTrustNumber,
                                 padding = padding,
                             )
                         }
@@ -169,6 +183,9 @@ fun SiperMainShell(
                             CallAnalysisScreen(
                                 calls = calls,
                                 onBack = { showCallAnalysis = false },
+                                onOpenCall = onOpenCall,
+                                onPickRecording = pickRecording,
+                                loading = state.loading,
                                 padding = padding,
                             )
                         }
@@ -189,11 +206,13 @@ fun SiperMainShell(
                                     onSettings = onSettings,
                                     onPermissionDenied = onPermissionDenied,
                                     onOpenMessage = onOpenMessage,
+                                    onOpenCall = onOpenCall,
                                     padding = padding,
                                 )
                                 MainTab.ANALYSIS -> AnalysisScreen(
                                     state = state,
                                     onTestSms = onTestSms,
+                                    onPickRecording = pickRecording,
                                     onScanInbox = onScanInbox,
                                     onPermissionDenied = onPermissionDenied,
                                     onOpenHistory = { selectedTab = MainTab.HISTORY.ordinal },
@@ -205,6 +224,7 @@ fun SiperMainShell(
                                     messages = messages,
                                     calls = calls,
                                     onOpenMessage = onOpenMessage,
+                                    onOpenCall = onOpenCall,
                                     padding = padding,
                                 )
                                 MainTab.CIRCLE -> ContactsContent(
@@ -218,6 +238,7 @@ fun SiperMainShell(
                                 MainTab.PROFILE -> ProfileScreen(
                                     state = state,
                                     onOpenContacts = onOpenContacts,
+                                    onTrustedNumbers = onTrustedNumbers,
                                     onSettings = onSettings,
                                     onLogout = onLogout,
                                     padding = padding,
@@ -226,6 +247,9 @@ fun SiperMainShell(
                         }
                     }
                 }
+            }
+            state.busyText?.let {
+                BusyMessage(it, Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding()))
             }
             if (home && state.loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = siperColors.accent)

@@ -1,6 +1,8 @@
 package com.siper.app.data
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import com.siper.app.notify.Notifier
 import com.siper.app.sms.SmsInbox
 import kotlinx.coroutines.Dispatchers
@@ -198,8 +200,67 @@ class SiperRepository(val store: LocalStore) {
         return call
     }
 
+    // ---------- US-04 ----------
+    suspend fun trustedNumbers(): List<TrustedNumber> = api.trustedNumbers()
+
+    suspend fun addTrustedNumber(phone: String, label: String): TrustedNumber = api.addTrustedNumber(phone, label)
+
+    suspend fun deleteTrustedNumber(id: Long) = api.deleteTrustedNumber(id)
+
+    // ---------- US-08 (+ US-10, US-11) ----------
+    /**
+     * Sends a call recording that the user picked or shared to the server, which
+     * turns it into text and scores it. The result is kept in the call list.
+     */
+    suspend fun analyzeRecording(context: Context, uri: Uri, callerNumber: String): StoredCall {
+        val (bytes, name, mime) = try {
+            withContext(Dispatchers.IO) { readAudio(context, uri) }
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Exception) { // no permission any more, file deleted, ...
+            throw ApiException("Kayıt dosyası okunamadı; dosyayı yeniden seçin.")
+        }
+        val o = api.uploadRecording(bytes, name, mime, callerNumber)
+        val call = StoredCall(
+            id = nextId(),
+            number = if (o.isNull("phoneNumber")) callerNumber else o.getString("phoneNumber"),
+            receivedAt = System.currentTimeMillis(),
+            riskLevel = o.getString("riskLevel"),
+            riskScore = o.optInt("riskScore"),
+            reasons = o.optJSONArray("reasons").strings(),
+            transcript = o.optString("transcript"),
+            durationSeconds = o.optDouble("durationSeconds"),
+            processingSeconds = o.optDouble("processingSeconds"),
+            scenarios = o.optJSONArray("scenarios").objects().map { it.getString("scenarioName") },
+        )
+        _calls.value = store.addCall(call)
+        return call
+    }
+
+    private fun readAudio(context: Context, uri: Uri): Triple<ByteArray, String, String> {
+        val resolver = context.contentResolver
+        var name = "kayit.m4a"
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
+        }
+        val mime = resolver.getType(uri) ?: "audio/mp4"
+        val bytes = resolver.openInputStream(uri)?.use { input ->
+            val buffer = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                buffer.write(chunk, 0, n)
+                if (buffer.size() > MAX_RECORDING_BYTES) throw ApiException("Kayıt çok büyük; en fazla 25 MB gönderin.")
+            }
+            buffer.toByteArray()
+        } ?: throw ApiException("Kayıt dosyası açılamadı.")
+        return Triple(bytes, name, mime)
+    }
+
     private companion object {
         const val DUPLICATE_WINDOW_MS = 10 * 60 * 1000L
         const val DEVICE_REGISTRATION_ENABLED = false
+        const val MAX_RECORDING_BYTES = 25 * 1024 * 1024
     }
 }
