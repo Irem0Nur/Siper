@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.syncDevice()
         viewModel.autoScan()
     }
 
@@ -169,6 +170,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                state.pendingNotificationId?.let { id ->
+                    NotificationDetailsDialog(
+                        detail = state.notificationDetails,
+                        error = state.notificationError,
+                        onRetry = { viewModel.openNotificationId(id) },
+                        onDismiss = { viewModel.openNotificationId(null) },
+                    )
+                }
                 settings?.let { page ->
                     SettingsDialog(
                         page = page,
@@ -220,6 +229,9 @@ class MainActivity : ComponentActivity() {
 
     private fun openNotificationFrom(intent: Intent?) {
         val notificationId = intent?.getStringExtra(Notifier.EXTRA_NOTIFICATION_ID)
-        if (!notificationId.isNullOrBlank()) viewModel.openNotificationId(notificationId)
+        if (!notificationId.isNullOrBlank()) {
+            intent?.removeExtra(Notifier.EXTRA_NOTIFICATION_ID)
+            viewModel.openNotificationId(notificationId)
+        }
     }
 }

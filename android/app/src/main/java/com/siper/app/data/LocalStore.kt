@@ -34,7 +34,7 @@ class LocalStore(context: Context) {
     }
 
     val deviceId: String
-        get() = vault()[KEY_DEVICE_ID] ?: UUID.randomUUID().toString().also {
+        @Synchronized get() = vault()[KEY_DEVICE_ID] ?: UUID.randomUUID().toString().also {
             vault().update(mapOf(KEY_DEVICE_ID to it))
         }
 

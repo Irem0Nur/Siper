@@ -196,3 +196,49 @@ def test_failed_sms_is_saved_as_not_delivered(transcriber):
 def test_health_shows_whether_push_is_configured(transcriber, sms):
     assert make_client(transcriber, sms).get("/health").json()["pushConfigured"] is False
     assert make_client(transcriber, sms, FakePush()).get("/health").json()["pushConfigured"] is True
+
+
+def test_notification_ids_are_unique_per_contact(transcriber, sms):
+    push = FakePush(delivered_to={"+905324445566", "+905337778899"})
+    client = make_client(transcriber, sms, push)
+    auth = sign_up(client)
+    add_contact(client, auth, "0532 444 55 66")
+    add_contact(client, auth, "0533 777 88 99", "Mehmet")
+    assert upload(client, auth).status_code == 200
+    ids = [alert.notification_id for _, alert in push.sent]
+    assert len(ids) == 2
+    assert all(isinstance(i, int) and i > 0 for i in ids)
+    assert len(set(ids)) == 2
+
+
+def test_push_ids_match_database_records(transcriber, sms):
+    push = FakePush(delivered_to={"+905324445566", "+905337778899"})
+    client = make_client(transcriber, sms, push)
+    auth = sign_up(client)
+    add_contact(client, auth, "0532 444 55 66")
+    add_contact(client, auth, "0533 777 88 99", "Mehmet")
+    response = upload(client, auth)
+    assert response.status_code == 200
+    rows = client.get("/notifications", headers=auth).json()
+    assert len(rows) == 2
+    assert {r["contactPhone"]: r["notificationId"] for r in rows} == {
+        number: alert.notification_id for number, alert in push.sent
+    }
+    assert all(r["communicationId"] == response.json()["communicationId"]
+               and r["channel"] == "PUSH" and r["delivered"] for r in rows)
+
+
+def test_sms_fallback_updates_original_notification(transcriber, sms):
+    push = FakePush()
+    client = make_client(transcriber, sms, push)
+    auth = sign_up(client)
+    add_contact(client, auth, "0532 444 55 66")
+    assert upload(client, auth).status_code == 200
+    rows = client.get("/notifications", headers=auth).json()
+    assert len(rows) == 1
+    assert len(push.sent) == 1
+    assert rows[0]["notificationId"] == push.sent[0][1].notification_id
+    assert rows[0]["channel"] == "SMS"
+    assert rows[0]["delivered"] is True
+    assert rows[0]["detail"] != "pending"
+    assert len(sms.sent) == 1

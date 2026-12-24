@@ -25,6 +25,7 @@ class RiskAlert:
     caller_number: str | None
     scenario_names: tuple[str, ...] = ()
     risk_score: int = 0
+    notification_id: int | None = None
 
 
 @dataclass

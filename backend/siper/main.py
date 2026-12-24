@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from . import phone
 from .classifier import FraudClassifier, has_commercial_markers, has_promo_words, is_transactional, sender_kind
 from .db import Database
+from .push_sender import FirebasePushSender
 from .links import LinkChecker
 from .risk import RiskAssessment, apply_scenarios, assess_caller, assess_recording, assess_sms, assess_trusted
 from .scenarios import ScenarioMatcher
@@ -69,6 +70,22 @@ class TrustedNumberRequest(BaseModel):
     phoneNumber: str
     label: str = Field(min_length=1, max_length=40)
 
+class DeviceRequest(BaseModel):
+    deviceId: str = Field(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[a-zA-Z0-9_-]+$",
+    )
+    fcmToken: str = Field(
+        min_length=1,
+        max_length=4096,
+        pattern=r"^\S+$",
+    )
+    platform: str = Field(
+        default="android",
+        pattern=r"^android$",
+    )
+
 
 class SmsRequest(BaseModel):
     sender: str = Field(max_length=64)
@@ -86,8 +103,14 @@ def create_app(
     sms_gateway: SmsGateway | None = None,
     push_sender: PushSender | None = None,
     dev_mode: bool = True,
+    firebase_enabled: bool = False,
 ) -> FastAPI:
     db = Database(db_path)
+    if firebase_enabled and push_sender is None:
+       push_sender = FirebasePushSender(
+           token_lookup=db.device_tokens_for_phone,
+           on_invalid_token=db.delete_invalid_token,
+)
     db.load_callers(callers_path)
     classifier = FraudClassifier.load(model_path)
     # The USOM list is optional: scripts/update_phishing_list.py downloads it.
@@ -205,6 +228,47 @@ def create_app(
     @app.get("/me")
     def me(sub=Depends(current_subscriber)):
         return subscriber_dict(sub)
+
+    # ---------- Firebase device management ----------
+
+    @app.post("/devices")
+    def register_device(
+        body: DeviceRequest,
+        sub=Depends(current_subscriber),
+    ):
+        success = db.register_device(
+            subscriber_id=sub["subscriber_id"],
+            device_id=body.deviceId,
+            fcm_token=body.fcmToken,
+            platform=body.platform,
+            updated_at=_now(),
+        )
+
+        if not success:
+            raise HTTPException(
+                409,
+                "Device registration conflict.",
+            )
+
+        return {
+            "success": True,
+            "message": "Device registered",
+        }
+
+    @app.delete("/devices/{device_id}")
+    def delete_device(
+        device_id: str,
+        sub=Depends(current_subscriber),
+    ):
+        db.delete_device(
+            subscriber_id=sub["subscriber_id"],
+            device_id=device_id,
+        )
+
+        return {
+            "success": True,
+            "message": "Device unregistered",
+        }
 
     # ---------- US-02: trusted contacts (1 to 3) ----------
     @app.get("/contacts")
@@ -471,22 +535,73 @@ def create_app(
         }
 
     # ---------- US-14: notify trusted contacts ----------
-    def notify_trusted_contacts(sub, communication_id: int, caller: str | None, risk, matches) -> list[dict]:
-        """After a high-risk call, tell every trusted contact: push first, SMS if push fails."""
+    def notify_trusted_contacts(
+        sub,
+        communication_id: int,
+        caller: str | None,
+        risk,
+        matches,
+    ) -> list[dict]:
+
         if risk.risk_level != "HIGH":
             return []
-        contacts = db.trusted_contact_numbers(sub["subscriber_id"])
+
+        contacts = db.trusted_contact_numbers(
+            sub["subscriber_id"]
+        )
+
         if not contacts:
             return []
-        alert = RiskAlert(
-            subscriber_name=sub["name"],
-            caller_number=caller,
-            scenario_names=tuple(m.scenario.scenario_name for m in matches),
-            risk_score=risk.risk_score,
-        )
-        deliveries = notify_contacts(contacts, alert, sms_gateway, push_sender)
-        db.save_notifications(communication_id, deliveries, _now())
-        return [{"phoneNumber": d.phone_number, "channel": d.channel.upper(), "delivered": d.ok} for d in deliveries]
+
+        results = []
+        seen = set()
+
+        for raw_number in contacts:
+            number = phone.normalize(raw_number)
+
+            if number is None or number in seen:
+                continue
+
+            seen.add(number)
+
+            notification_id = db.create_pending_notification(
+                communication_id=communication_id,
+                contact_phone=number,
+                sent_time=_now(),
+            )
+
+            alert = RiskAlert(
+                subscriber_name=sub["name"],
+                caller_number=caller,
+                scenario_names=tuple(
+                    m.scenario.scenario_name
+                    for m in matches
+                ),
+                risk_score=risk.risk_score,
+                notification_id=notification_id,
+            )
+
+            deliveries = notify_contacts(
+                [number],
+                alert,
+                sms_gateway,
+                push_sender,
+            )
+
+            for delivery in deliveries:
+                db.update_notification_delivery(
+                    notification_id,
+                    delivery,
+                    _now(),
+                )
+
+                results.append({
+                    "phoneNumber": delivery.phone_number,
+                    "channel": delivery.channel.upper(),
+                    "delivered": delivery.ok,
+                })
+
+        return results
 
     @app.get("/notifications")
     def list_notifications(limit: int = Query(50, ge=1, le=200), sub=Depends(current_subscriber)):
@@ -504,10 +619,25 @@ def create_app(
             for r in db.notifications(sub["subscriber_id"], limit)
         ]
 
+    @app.get("/notifications/{notification_id}")
+    def get_notification(notification_id: int, sub=Depends(current_subscriber)):
+        result = db.notification_details(
+            notification_id, sub["subscriber_id"], sub["phone_number"]
+        )
+        if result is None:
+            raise HTTPException(404, "Bildirim bulunamadı.")
+        return result
+
     return app
 
 
 app = create_app(
-    db_path=os.environ.get("SIPER_DB", str(BASE_DIR / "siper.db")),
+    db_path=os.environ.get(
+        "SIPER_DB",
+        str(BASE_DIR / "siper.db"),
+    ),
     dev_mode=os.environ.get("SIPER_DEV_MODE", "1") == "1",
+    firebase_enabled=os.environ.get(
+        "SIPER_FCM_ENABLED", "0"
+    ) == "1",
 )

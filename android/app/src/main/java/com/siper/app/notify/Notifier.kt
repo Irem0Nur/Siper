@@ -39,6 +39,13 @@ object Notifier {
         )
     }
 
+    fun clearSecurityPushes(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.activeNotifications
+            .filter { it.notification.channelId == SECURITY_CHANNEL }
+            .forEach { manager.cancel(it.tag, it.id) }
+    }
+
     fun showSecurityPush(context: Context, notificationId: String?) {
         val key = notificationId?.takeIf { it.isNotBlank() }
             ?: "security-${System.currentTimeMillis()}"

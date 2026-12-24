@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.siper.app.SiperApp
 import com.siper.app.data.ApiException
+import com.siper.app.data.NotificationDetails
+import com.siper.app.notify.FirebaseBootstrap
 import com.siper.app.data.StorageFailure
 import com.siper.app.data.httpError
 import kotlinx.coroutines.cancelChildren
@@ -47,6 +49,8 @@ data class UiState(
     val serverUrl: String = "",
     val openMessageId: Long? = null,
     val pendingNotificationId: String? = null,
+    val notificationDetails: NotificationDetails? = null,
+    val notificationError: String? = null,
     val openCallId: Long? = null,
     val trustedNumbers: List<TrustedNumber> = emptyList(),
     /** A recording the user picked or shared, waiting for the caller number (US-08). */
@@ -132,8 +136,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 verificationHint = null,
             )
         }
+        syncDevice()
         refreshContacts()
     }
+
+    fun syncDevice() = FirebaseBootstrap.refreshToken(repository)
 
     fun backToPhone() = _state.update { it.copy(screen = Screen.PHONE, verificationHint = null) }
 
@@ -206,9 +213,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openMessage(id: Long?) = _state.update { it.copy(openMessageId = id) }
 
+    private var notificationJob: Job? = null
+
     fun openNotificationId(id: String?) {
-        if (!repository.isLoggedIn) return
-        _state.update { it.copy(pendingNotificationId = id?.takeIf { it.isNotBlank() }) }
+        notificationJob?.cancel()
+        val number = id?.toLongOrNull()?.takeIf { it > 0 }
+        if (number == null || !repository.isLoggedIn) {
+            _state.update { it.copy(pendingNotificationId = null, notificationDetails = null, notificationError = null) }
+            return
+        }
+        val key = number.toString()
+        val owner = store.token ?: return
+        _state.update { it.copy(pendingNotificationId = key, notificationDetails = null, notificationError = null) }
+        notificationJob = viewModelScope.launch(requests) {
+            try {
+                val detail = repository.notificationDetails(number, owner)
+                _state.update {
+                    if (it.pendingNotificationId == key && store.token == owner) it.copy(notificationDetails = detail) else it
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update {
+                    if (it.pendingNotificationId == key && store.token == owner)
+                        it.copy(notificationError = "Bildirim doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.")
+                    else it
+                }
+            }
+        }
     }
 
     /** Scans the SMS already in the phone's inbox (the screen asks for READ_SMS first). */
@@ -323,18 +355,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---------- settings ----------
     fun saveServerUrl(url: String) {
         if (!com.siper.app.BuildConfig.DEBUG) return
-        store.serverUrl = url.ifBlank { com.siper.app.data.LocalStore.DEFAULT_SERVER }
+        val target = url.ifBlank { com.siper.app.data.LocalStore.DEFAULT_SERVER }.trim().trimEnd('/')
+        if (repository.isLoggedIn && target != store.serverUrl.trimEnd('/')) {
+            _state.update { it.copy(error = "Sunucu adresini değiştirmeden önce mevcut oturumdan çıkın.") }
+            return
+        }
+        store.serverUrl = target
         _state.update { it.copy(serverUrl = store.serverUrl, info = "Sunucu adresi kaydedildi.") }
     }
 
-    fun logout() {
-        val error = runCatching { repository.logout() }.exceptionOrNull()
-        resetSession(if (error == null) null else StorageFailure().message)
+    fun logout() = launchTask {
+        // If cleanup fails, retain the session so the user can retry safely.
+        repository.logoutWithDeviceCleanup()
+        resetSession(null)
     }
 
     private fun resetSession(error: String?) {
         requests.cancelChildren()
         autoScanJob?.cancel()
+        notificationJob?.cancel()
         _state.value = UiState(screen = Screen.PHONE, serverUrl = store.serverUrl, error = error)
     }
 }

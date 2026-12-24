@@ -12,8 +12,8 @@ class SiperApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        repository = SiperRepository(LocalStore(this))
+        repository = SiperRepository(LocalStore(this), this)
         Notifier.createChannels(this)
-        FirebaseBootstrap.initialize(this, repository.store)
+        FirebaseBootstrap.initialize(this, repository)
     }
 }

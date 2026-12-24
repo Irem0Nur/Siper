@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Single entry point the UI, the SMS receiver and the call screening service use. */
-class SiperRepository(val store: LocalStore) {
+class SiperRepository(val store: LocalStore, private val context: Context? = null) {
     private val api = ApiClient(store, ::expire)
     private val _expiration = MutableStateFlow(0L)
     val expiration = _expiration.asStateFlow()
@@ -72,19 +72,64 @@ class SiperRepository(val store: LocalStore) {
         _messages.value = emptyList()
         _calls.value = emptyList()
         store.clearSession()
+        context?.let { Notifier.clearSecurityPushes(it) }
     }
 
-    suspend fun registerDeviceIfEnabled() {
+    private val deviceLock = Mutex()
+
+    suspend fun registerDeviceIfEnabled(newFcmToken: String? = null) {
         if (!DEVICE_REGISTRATION_ENABLED) return
-        val token = store.token ?: return
-        val fcmToken = store.fcmToken ?: return
-        if (token.isBlank() || fcmToken.isBlank()) return
-        api.registerDevice(DeviceRegistration(store.deviceId, fcmToken))
+        deviceLock.withLock {
+            val registration = synchronized(this) {
+                val owner = store.token ?: return@withLock
+                if (newFcmToken != null && newFcmToken.isNotBlank()) {
+                    store.saveFcmToken(newFcmToken)
+                }
+                val fcmToken = store.fcmToken?.takeIf { it.isNotBlank() } ?: return@withLock
+                owner to DeviceRegistration(store.deviceId, fcmToken)
+            }
+            api.registerDevice(registration.second, registration.first)
+        }
     }
 
     suspend fun deleteDeviceIfEnabled() {
         if (!DEVICE_REGISTRATION_ENABLED) return
-        api.deleteDevice(store.deviceId)
+        deviceLock.withLock {
+            val (owner, deviceId) = synchronized(this) {
+                val owner = store.token ?: return@withLock
+                owner to store.deviceId
+            }
+            api.deleteDevice(deviceId, owner)
+        }
+    }
+
+    suspend fun logoutWithDeviceCleanup() {
+        deviceLock.withLock {
+            val owner = session()
+            if (DEVICE_REGISTRATION_ENABLED) {
+                val deviceId = synchronized(this) {
+                    if (!isCurrentSession(store.token, owner)) throw kotlinx.coroutines.CancellationException()
+                    store.deviceId
+                }
+                api.deleteDevice(deviceId, owner)
+            }
+            synchronized(this) {
+                if (isCurrentSession(store.token, owner)) logout()
+            }
+        }
+    }
+
+    suspend fun notificationDetails(id: Long, owner: String = session()): NotificationDetails {
+        val detail = api.notificationDetails(id, owner)
+        if (!isCurrentSession(store.token, owner)) throw kotlinx.coroutines.CancellationException()
+        if (detail.notificationId != id || detail.riskLevel != "HIGH") {
+            throw ApiException("Bildirim doğrulanamadı.")
+        }
+        return detail
+    }
+
+    @Synchronized fun withCurrentSession(owner: String, action: () -> Unit) {
+        if (isCurrentSession(store.token, owner)) action()
     }
 
     // ---------- US-02 ----------
@@ -267,7 +312,8 @@ class SiperRepository(val store: LocalStore) {
 
     private companion object {
         const val DUPLICATE_WINDOW_MS = 10 * 60 * 1000L
-        const val DEVICE_REGISTRATION_ENABLED = false
+        // Sprint 3: only the debug app can register until production auth is ready.
+        val DEVICE_REGISTRATION_ENABLED = com.siper.app.BuildConfig.DEBUG
         const val MAX_RECORDING_BYTES = 25 * 1024 * 1024
     }
 }

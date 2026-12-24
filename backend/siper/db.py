@@ -77,6 +77,17 @@ CREATE TABLE IF NOT EXISTS scenario_match (            -- RiskAssessment 0..* Fr
     PRIMARY KEY (assessment_id, scenario_id)
 );
 -- Sprint 3 ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS device_token (
+    device_id     TEXT PRIMARY KEY,
+    subscriber_id INTEGER NOT NULL REFERENCES subscriber(subscriber_id) ON DELETE CASCADE,
+    fcm_token     TEXT NOT NULL UNIQUE,
+    platform      TEXT NOT NULL CHECK (platform IN ('android')),
+    updated_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_device_subscriber
+ON device_token(subscriber_id);
+
 CREATE TABLE IF NOT EXISTS notification (              -- US-14: Communication 1 -- 0..* Notification
     notification_id  INTEGER PRIMARY KEY AUTOINCREMENT,
     communication_id INTEGER NOT NULL REFERENCES communication(communication_id),
@@ -207,6 +218,82 @@ class Database:
             )
         return len(scenarios)
 
+    # ---------- Firebase device registration ----------
+
+    def register_device(
+        self,
+        subscriber_id: int,
+        device_id: str,
+        fcm_token: str,
+        platform: str,
+        updated_at: str,
+    ) -> bool:
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    """
+                    INSERT INTO device_token
+                        (device_id, subscriber_id, fcm_token,
+                         platform, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(device_id) DO UPDATE SET
+                        fcm_token = excluded.fcm_token,
+                        platform = excluded.platform,
+                        updated_at = excluded.updated_at
+                    WHERE device_token.subscriber_id =
+                          excluded.subscriber_id
+                    """,
+                    (
+                        device_id,
+                        subscriber_id,
+                        fcm_token,
+                        platform,
+                        updated_at,
+                    ),
+                )
+                self.conn.commit()
+                return cur.rowcount > 0
+
+            except sqlite3.IntegrityError:
+                self.conn.rollback()
+                return False
+
+    def delete_device(
+        self,
+        subscriber_id: int,
+        device_id: str,
+    ) -> bool:
+        cur = self.execute(
+            """
+            DELETE FROM device_token
+            WHERE device_id = ? AND subscriber_id = ?
+            """,
+            (device_id, subscriber_id),
+        )
+        return cur.rowcount > 0
+
+    def device_tokens_for_phone(
+        self,
+        phone_number: str,
+    ) -> list[str]:
+        rows = self.all(
+            """
+            SELECT d.fcm_token
+            FROM device_token d
+            JOIN subscriber s
+                ON s.subscriber_id = d.subscriber_id
+            WHERE s.phone_number = ?
+            """,
+            (phone_number,),
+        )
+        return [row["fcm_token"] for row in rows]
+
+    def delete_invalid_token(self, fcm_token: str) -> None:
+        self.execute(
+            "DELETE FROM device_token WHERE fcm_token = ?",
+            (fcm_token,),
+        )
+
     def trusted_contact_numbers(self, subscriber_id: int) -> list[str]:
         """US-14: the phone numbers of the subscriber's trusted contacts."""
         rows = self.all(
@@ -214,6 +301,38 @@ class Database:
             (subscriber_id,),
         )
         return [r["phone_number"] for r in rows]
+
+    def create_pending_notification(
+        self,
+        communication_id: int,
+        contact_phone: str,
+        sent_time: str,
+    ) -> int:
+        cur = self.execute(
+            """
+            INSERT INTO notification
+                (communication_id, contact_phone, channel, delivered, detail, sent_time)
+            VALUES (?, ?, 'NONE', 0, 'pending', ?)
+            """,
+            (communication_id, contact_phone, sent_time),
+        )
+        return cur.lastrowid
+
+    def update_notification_delivery(
+        self,
+        notification_id: int,
+        delivery,
+        sent_time: str,
+    ) -> None:
+        self.execute(
+            """
+            UPDATE notification
+            SET channel = ?, delivered = ?, detail = ?, sent_time = ?
+            WHERE notification_id = ?
+            """,
+            (delivery.channel.upper(), int(delivery.ok), delivery.detail,
+             sent_time, notification_id),
+        )
 
     def save_notifications(self, communication_id: int, deliveries, sent_time: str) -> None:
         """US-14: one row for each trusted contact we tried to reach."""
@@ -236,6 +355,54 @@ class Database:
                ORDER BY n.notification_id DESC LIMIT ?""",
             (subscriber_id, limit),
         )
+
+    def notification_details(self, notification_id: int, subscriber_id: int, phone_number: str) -> dict | None:
+        """Return only authorized, minimal notification details."""
+        with self._lock:
+            row = self.one(
+                """SELECT n.notification_id, n.communication_id, n.channel,
+                          n.delivered, n.sent_time, c.caller_number,
+                          s.name AS subscriber_name, r.risk_score, r.risk_level,
+                          r.assessment_id
+                   FROM notification n
+                   JOIN communication c ON c.communication_id = n.communication_id
+                   JOIN subscriber s ON s.subscriber_id = c.subscriber_id
+                   JOIN risk_assessment r ON r.communication_id = c.communication_id
+                   WHERE n.notification_id = ? AND (
+                       c.subscriber_id = ? OR (
+                           n.contact_phone = ? AND EXISTS (
+                               SELECT 1 FROM trusted_contact t
+                               WHERE t.subscriber_id = c.subscriber_id
+                                 AND t.phone_number = n.contact_phone
+                           )
+                       )
+                   )""",
+                (notification_id, subscriber_id, phone_number),
+            )
+            if row is None:
+                return None
+            scenarios = self.all(
+                """SELECT f.scenario_id, f.scenario_name
+                   FROM scenario_match m JOIN fraud_scenario f
+                     ON f.scenario_id = m.scenario_id
+                   WHERE m.assessment_id = ? ORDER BY f.scenario_id""",
+                (row["assessment_id"],),
+            )
+            return {
+                "notificationId": row["notification_id"],
+                "communicationId": row["communication_id"],
+                "subscriberName": row["subscriber_name"],
+                "callerNumber": row["caller_number"],
+                "riskScore": row["risk_score"],
+                "riskLevel": row["risk_level"],
+                "channel": row["channel"],
+                "delivered": bool(row["delivered"]),
+                "sentTime": row["sent_time"],
+                "scenarios": [
+                    {"scenarioId": sc["scenario_id"], "scenarioName": sc["scenario_name"]}
+                    for sc in scenarios
+                ],
+            }
 
     def save_communication(
         self,

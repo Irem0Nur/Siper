@@ -42,13 +42,19 @@ class ApiClient(private val store: LocalStore, private val onUnauthorized: (Stri
 
     suspend fun completeSetup(): Subscriber = Subscriber.fromJson(JSONObject(call("POST", "/setup/complete")))
 
-    suspend fun registerDevice(registration: DeviceRegistration) {
-        call("POST", "/devices", registration.toJson())
+    suspend fun registerDevice(registration: DeviceRegistration, owner: String) {
+        call("POST", "/devices", registration.toJson(), expectedSession = owner)
     }
 
-    suspend fun deleteDevice(deviceId: String) {
-        call("DELETE", "/devices/$deviceId")
+    suspend fun deleteDevice(deviceId: String, owner: String) {
+        call("DELETE", "/devices/$deviceId", expectedSession = owner)
     }
+
+    suspend fun notificationDetails(id: Long, owner: String): NotificationDetails =
+        NotificationDetails.fromJson(JSONObject(call(
+            "GET", "/notifications/$id", connectTimeoutMs = 2500,
+            readTimeoutMs = 3000, expectedSession = owner,
+        )))
 
     /** Short timeouts: this runs inside the SMS receiver, which has about 10 seconds. */
     suspend fun analyzeSms(sender: String, content: String): JSONObject {
@@ -113,11 +119,15 @@ class ApiClient(private val store: LocalStore, private val onUnauthorized: (Stri
         readTimeoutMs: Int = 10000,
         rawBody: ByteArray? = null,
         rawContentType: String? = null,
+        expectedSession: String? = null,
     ): String = withContext(Dispatchers.IO) {
         if (!BuildConfig.DEBUG && store.serverUrl.isBlank()) {
             throw ApiException("Sunucu bağlantısı henüz yapılandırılmadı.")
         }
         val session = if (auth) store.token ?: throw ApiException(httpError(401), 401) else null
+        if (expectedSession != null && !isCurrentSession(session, expectedSession)) {
+            throw kotlinx.coroutines.CancellationException()
+        }
         val connection = try {
             URL(store.serverUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
         } catch (e: Exception) {
