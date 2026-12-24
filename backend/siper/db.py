@@ -76,6 +76,16 @@ CREATE TABLE IF NOT EXISTS scenario_match (            -- RiskAssessment 0..* Fr
     matched_phrases TEXT NOT NULL,
     PRIMARY KEY (assessment_id, scenario_id)
 );
+-- Sprint 3 ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS notification (              -- US-14: Communication 1 -- 0..* Notification
+    notification_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+    communication_id INTEGER NOT NULL REFERENCES communication(communication_id),
+    contact_phone    TEXT NOT NULL,
+    channel          TEXT NOT NULL CHECK (channel IN ('PUSH', 'SMS', 'NONE')),
+    delivered        INTEGER NOT NULL,
+    detail           TEXT NOT NULL,
+    sent_time        TEXT NOT NULL
+);
 """
 
 # Columns added in Sprint 2 to tables that already exist in a Sprint 1 database.
@@ -196,6 +206,36 @@ class Database:
                 (sc.scenario_id, sc.scenario_name, sc.description, json.dumps(list(sc.key_phrases), ensure_ascii=False)),
             )
         return len(scenarios)
+
+    def trusted_contact_numbers(self, subscriber_id: int) -> list[str]:
+        """US-14: the phone numbers of the subscriber's trusted contacts."""
+        rows = self.all(
+            "SELECT phone_number FROM trusted_contact WHERE subscriber_id = ? ORDER BY contact_id",
+            (subscriber_id,),
+        )
+        return [r["phone_number"] for r in rows]
+
+    def save_notifications(self, communication_id: int, deliveries, sent_time: str) -> None:
+        """US-14: one row for each trusted contact we tried to reach."""
+        with self._lock:
+            for d in deliveries:
+                self.conn.execute(
+                    """INSERT INTO notification
+                       (communication_id, contact_phone, channel, delivered, detail, sent_time)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (communication_id, d.phone_number, d.channel.upper(), int(d.ok), d.detail, sent_time),
+                )
+            self.conn.commit()
+
+    def notifications(self, subscriber_id: int, limit: int = 50) -> list[sqlite3.Row]:
+        """US-14: the subscriber's latest notifications, newest first."""
+        return self.all(
+            """SELECT n.*, c.caller_number FROM notification n
+               JOIN communication c ON c.communication_id = n.communication_id
+               WHERE c.subscriber_id = ?
+               ORDER BY n.notification_id DESC LIMIT ?""",
+            (subscriber_id, limit),
+        )
 
     def save_communication(
         self,

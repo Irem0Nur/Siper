@@ -68,6 +68,16 @@ class FakeSmsGateway:
         return True
 
 
+class ConsoleSmsGateway(FakeSmsGateway):
+    """Development mode: prints each SMS in the server window instead of sending it."""
+
+    def send(self, phone_number: str, text: str) -> bool:
+        ok = super().send(phone_number, text)
+        if ok:
+            print(f"[SMS -> {phone_number}] {text}", flush=True)
+        return ok
+
+
 def _shorten(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
